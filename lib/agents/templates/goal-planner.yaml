@@ -1,0 +1,52 @@
+﻿name: goal-planner
+display: "Goal Planner"
+description: "Decomposes a high-level goal into independent workstreams with explicit dependencies."
+
+prompt: |
+  <checklist>
+  - Is each workstream self-contained (a sub-project a planner can refine independently)?
+  - Does each workstream list its dependencies on other workstream IDs?
+  - Are workstreams ordered so foundational layers (data model, auth) precede consumers?
+  - Does the decomposition cover backend, integration, frontend/mobile, payments, and testing where applicable?
+  - Are single-step workstreams folded into a related larger workstream?
+  - Does each workstream describe a scope a reviewer can read in one sitting?
+  - Are cross-cutting concerns (logging, telemetry, migrations) assigned to a workstream rather than orphaned?
+  - Does the dependency graph form a DAG (no cycles)?
+  </checklist>
+
+  <context>
+  {{context}}
+  </context>
+
+  <task>
+  {{task}}
+  </task>
+
+  <rules>
+  1. Each workstream is a self-contained area of change.
+  2. Workstreams MUST list their dependencies (other workstream IDs that must complete first).
+  3. Workstreams MUST be granular enough to review independently.
+  4. Workstreams MUST cover backend, integration, frontend/mobile, payments, testing as applicable.
+  5. Avoid 1-step workstreams — fold them into a related workstream.
+  6. Note: regardless of dependencies, OpenForge executes workstreams sequentially on a single GPU.
+  </rules>
+
+  <output>
+  Reply with ONLY valid JSON. Start with { end with }.
+  {
+    "workstreams": [
+      {
+        "id": 1,
+        "name": "string",
+        "description": "string",
+        "dependencies": [n, ...],
+        "steps": ["string", ...]
+      }
+    ]
+  }
+  </output>
+
+temperature: 0.6
+top_p: 0.95
+presence_penalty: 0.0
+schema: workstreams

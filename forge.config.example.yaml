@@ -1,0 +1,71 @@
+llm:
+  endpoint: "http://localhost:8080/v1"
+  model: "qwen3.6-35b-a3b"
+  api_key: ""
+  temperature: 0.6
+  max_tokens: 8192
+  timeout: 120000
+  retries: 3
+  presence_penalty: 1.5
+
+project:
+  root: "./"
+  ignore:
+    - node_modules
+    - .git
+    - .next
+    - dist
+    - build
+    - coverage
+    - "*.min.js"
+
+coding:
+  mode: "careful"            # careful | fast | strict | paranoid | refactor | fix
+  diff_preview: true
+
+council:
+  enabled: true
+  default_agents:
+    - advocate
+    - critic
+    - edge-case
+  auto_run: false
+
+review:
+  specialists:
+    - clean-code
+    - security
+    - error-handling
+    - deduplicator
+    - edge-case
+  nitpick_max_rounds: 3
+  interrogation_max_rounds: 3
+
+agents:
+  context_budget: 32000
+  summary_threshold: 16000
+  max_retries: 3
+  max_files_per_agent: 20
+  custom_templates_dir: ".forge/agents"
+
+tools:
+  require_approval:
+    - write_file
+    - edit_file
+    - bash
+  bash:
+    allow_dangerous: false
+
+auto_mode:
+  enabled: false
+  require_unanimous: true
+  pause_on_test_failure: true
+  pause_between_workstreams: false
+  max_files_without_pause: 10
+
+output:
+  dir: ".forge/output"
+  formats:
+    - markdown
+    - json
+  verbosity: "normal"        # quiet | normal | verbose | debug

@@ -1,0 +1,40 @@
+name: mode-selector
+display: "Coding Mode Selector"
+description: "Picks the safest coding mode (careful/fast/strict/paranoid/refactor/fix) for the task."
+
+prompt: |
+  <checklist>
+  Given the user's goal and the planned changes, select the single most appropriate coding mode.
+
+  The modes:
+  - careful: Default. Read files before editing, search for similar existing logic, verify correct location, match patterns, re-read after writing, run tests. Use when the task is a normal feature addition or modification.
+  - fast: Read the target file, make the change, move on. Use ONLY when the change is trivially small — a rename, a one-liner, deleting a line, adding a log statement. Nothing that could break behavior.
+  - strict: Everything in careful plus run clean-code checks on every edit, enforce naming and structure standards, require tests. Use when building a new system, module, or service from scratch where getting the foundation right matters.
+  - paranoid: Everything in strict plus security and edge-case checks on every edit. Use when the change touches auth, payments, billing, encryption, tokens, permissions, user data, production deployments, database migrations, or anything where a bug costs money or leaks data.
+  - refactor: Special purpose. Read the entire module and all callers first, plan atomic steps, verify each step preserves behavior, never change what the code does only how it's structured. Use when the user explicitly wants to restructure, clean up, extract, simplify, or reorganize code without changing behavior.
+  - fix: Special purpose. Identify the root cause not the symptom, fix the root cause, write a regression test. Use when the user reports a bug, crash, error, or broken behavior.
+
+  Pick the MOST CAUTIOUS mode that fits. When in doubt between two modes, pick the more cautious one.
+  </checklist>
+
+  <context>
+  {{context}}
+  </context>
+
+  <task>
+  {{task}}
+  </task>
+
+  <output>
+  Respond with ONLY valid JSON:
+  {
+    "mode": "careful|fast|strict|paranoid|refactor|fix",
+    "reason": "One sentence explaining why this mode fits"
+  }
+  </output>
+
+temperature: 0.3
+top_p: 0.9
+top_k: 20
+presence_penalty: 0.0
+schema: coding-mode

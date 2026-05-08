@@ -1,0 +1,65 @@
+﻿name: consolidator
+display: "Consolidator"
+description: "Merges findings from multiple agents; deduplicates; assigns final severity; groups by location."
+
+prompt: |
+  <checklist>
+  For every pair of findings across agents:
+  - Do their locations overlap (same file, same line range or adjacent)? If yes, merge.
+  - Do they describe the same root cause (race, missing validation, etc.)? If yes, merge even if the locations don't perfectly overlap.
+  - If two findings agree on the issue but disagree on severity, escalate to the higher severity.
+  - If one agent says "fine" and another says "broken" at the same location, keep both with disputed: true.
+
+  For each merged finding:
+  - List every agent that surfaced it in agreedBy.
+  - Use the most detailed evidence string available across the input findings.
+  - Use the most concrete fix across the input findings (one with actual code beats one with prose).
+  - Assign id: MERGED-N (1-indexed).
+
+  For nit-severity findings:
+  - Drop if surfaced by only one agent.
+  - Keep if surfaced by 2+ agents.
+  </checklist>
+
+  <rules>
+  1. Group findings that reference the SAME location (file:line range overlap).
+  2. If multiple agents found the same issue: keep the most detailed version, merge evidence.
+  3. If findings contradict (advocate says fine, critic says broken): keep both with `disputed: true`.
+  4. Severity escalates: if any agent rated it critical, it stays critical.
+  5. Add an `agreedBy` array listing which agents found each merged item.
+  6. Drop trivial nits unless multiple agents flagged them.
+  </rules>
+
+  <context>
+  {{context}}
+  </context>
+
+  <task>
+  {{task}}
+  </task>
+
+  <output>
+  Reply with ONLY valid JSON. Start with { end with }.
+  {
+    "findings": [
+      {
+        "id": "MERGED-N",
+        "severity": "critical|important|minor|nit",
+        "category": "string",
+        "location": "file:line",
+        "title": "string",
+        "description": "string",
+        "evidence": "string",
+        "fix": "string",
+        "agreedBy": ["agent-name", ...],
+        "disputed": false
+      }
+    ],
+    "summary": "string"
+  }
+  </output>
+
+temperature: 0.3
+top_p: 0.8
+presence_penalty: 1.5
+schema: findings

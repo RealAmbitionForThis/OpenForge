@@ -1,0 +1,72 @@
+@import "tailwindcss";
+
+@theme {
+  --color-bg: #0a0a0f;
+  --color-surface: #141420;
+  --color-border: rgba(255, 255, 255, 0.08);
+  --color-text: #e4e4e7;
+  --color-text-dim: #71717a;
+  --color-accent: #6366f1;
+  --color-critical: #ef4444;
+  --color-important: #f97316;
+  --color-minor: #3b82f6;
+  --color-nit: #71717a;
+  --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+@keyframes forge-blink {
+  to { opacity: 0; }
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 5px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.md-root { color: inherit; }
+.md-root .md-h1 { font-size: 18px; font-weight: 700; margin: 12px 0 8px; color: #e4e4e7; }
+.md-root .md-h2 { font-size: 16px; font-weight: 700; margin: 12px 0 6px; color: #e4e4e7; }
+.md-root .md-h3 { font-size: 14px; font-weight: 600; margin: 10px 0 4px; color: #e4e4e7; }
+.md-root .md-h4, .md-root .md-h5, .md-root .md-h6 { font-size: 13px; font-weight: 600; margin: 8px 0 4px; color: #d4d4d8; }
+.md-root .md-p { margin: 6px 0; line-height: 1.55; }
+.md-root .md-ul, .md-root .md-ol { margin: 6px 0; padding-left: 22px; }
+.md-root .md-ul li, .md-root .md-ol li { margin: 2px 0; }
+.md-root .md-bq { border-left: 3px solid rgba(99,102,241,0.5); padding: 4px 10px; margin: 8px 0; color: #a1a1aa; background: rgba(99,102,241,0.04); }
+.md-root .md-pre { background: #0a0a14; border: 1px solid rgba(255,255,255,0.06); border-radius: 6px; padding: 10px 12px; margin: 8px 0; overflow-x: auto; font-family: var(--font-mono); font-size: 12.5px; line-height: 1.5; color: #d4d4d8; }
+.md-root .md-pre code { background: transparent; padding: 0; }
+.md-root .md-code { background: rgba(255,255,255,0.06); padding: 1px 5px; border-radius: 3px; font-family: var(--font-mono); font-size: 0.9em; color: #f0abfc; }
+.md-root .md-link { color: #818cf8; text-decoration: underline; text-decoration-color: rgba(129,140,248,0.4); }
+.md-root .md-link:hover { text-decoration-color: #818cf8; }
+.md-root strong { color: #fafafa; font-weight: 600; }
+.md-root em { color: #d4d4d8; font-style: italic; }

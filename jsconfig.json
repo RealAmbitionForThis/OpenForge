@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["./*"]
+    },
+    "jsx": "preserve",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "target": "es2022"
+  },
+  "include": [
+    "app/**/*.js",
+    "components/**/*.js",
+    "lib/**/*.js",
+    "hooks/**/*.js",
+    "next.config.js",
+    "middleware.js"
+  ],
+  "exclude": ["node_modules", ".next", ".forge"]
+}

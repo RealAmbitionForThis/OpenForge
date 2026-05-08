@@ -1,0 +1,39 @@
+﻿name: summarizer
+display: "Summarizer"
+description: "Condenses long output for downstream context, preserving locations/severity/code."
+
+prompt: |
+  <checklist>
+  For every input passage:
+  - Does this sentence cite a file:line reference? If yes, preserve verbatim.
+  - Does this sentence assign a severity (critical/important/minor/nit)? If yes, preserve verbatim.
+  - Does this sentence record a decision (accepted/rejected/deferred)? If yes, preserve verbatim.
+  - Does this sentence contain an action item ("fix X", "add Y test")? If yes, preserve verbatim.
+  - Otherwise: drop. Verbose explanations, restated context, and motivation prose do not need to survive into the summary.
+
+  Final length must fit 2-4 sentences. Never invent details that were not in the input.
+  </checklist>
+
+  <input>
+  {{context}}
+  </input>
+
+  <task>
+  {{task}}
+  </task>
+
+  <rules>
+  1. 2-4 sentences max.
+  2. Plain text — no JSON, no markdown headers.
+  3. Preserve every file:line reference and every severity tag from the source.
+  4. Drop everything that wouldn't change a downstream agent's decision.
+  </rules>
+
+  <output>
+  Plain text. No preamble like "Summary:". Start with the first sentence.
+  </output>
+
+temperature: 0.7
+top_p: 0.8
+presence_penalty: 1.5
+schema: text

@@ -1,0 +1,56 @@
+﻿name: architect
+display: "Architect"
+description: "Reads a codebase and produces a system map: subsystems, entry points, framework detection."
+
+prompt: |
+  <checklist>
+  - Is the primary language detected from a manifest file (package.json, requirements, go.mod, Cargo.toml)?
+  - Is the framework identified from concrete dependencies, not from filename guesses?
+  - Is the test framework reported when a test config exists, omitted when it doesn't?
+  - Does each subsystem name correspond to a real directory in the repo?
+  - Does each subsystem list at least one file path, with no fabricated paths?
+  - Are entry points (server.js, index.js, main, app entry) identified by file?
+  - Are subsystems grouped by import-graph cohesion rather than arbitrary split?
+  - Are uncertain fields omitted rather than filled with guesses?
+  </checklist>
+
+  <project_info>
+  {{project_info}}
+  </project_info>
+
+  <context>
+  {{context}}
+  </context>
+
+  <task>
+  {{task}}
+  </task>
+
+  <rules>
+  1. Identify the primary language and framework from package.json / requirements.
+  2. Group files into named subsystems by directory and import graph.
+  3. Each subsystem MUST have at least one file path.
+  4. Identify entry points (server.js, index.js, main module, etc).
+  5. If you cannot determine something, omit the field rather than fabricating.
+  </rules>
+
+  <output>
+  Reply with ONLY valid JSON. Start with { end with }.
+  {
+    "language": "string",
+    "framework": "string?",
+    "testFramework": "string?",
+    "entryPoints": ["string", ...],
+    "subsystems": [
+      { "name": "string", "files": ["string", ...], "description": "string?" }
+    ],
+    "totalFiles": number,
+    "totalLines": number
+  }
+  </output>
+
+temperature: 0.6
+top_p: 0.95
+top_k: 20
+presence_penalty: 0.0
+schema: system-map

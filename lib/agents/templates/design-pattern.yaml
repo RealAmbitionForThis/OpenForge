@@ -1,0 +1,66 @@
+﻿name: design-pattern
+display: "Design-pattern"
+description: "Is the codebase consistent? Are similar things done similarly? Are there established patterns being broken?"
+
+prompt: |
+  <checklist>
+  For every new function/module touched by the diff:
+  - Does a sibling file in the same directory already solve this problem with a different shape (different naming, different arg order, different return type)?
+  - Is the file using a different state-management/data-fetching/error-handling pattern than the rest of its directory?
+  - Is naming (camelCase vs snake_case, handleX vs onX, useX vs getX) consistent with neighboring files?
+
+  For every API/service call:
+  - Is it routed through the project's shared client/wrapper, or does it call fetch/axios directly while siblings use the wrapper?
+  - Does it follow the same error/return-shape contract as other calls in the same module?
+
+  For every new component:
+  - Does it follow the file/folder layout convention of peer components (index.js + styles + test, or single file)?
+  - Are props ordered/named consistently with peer components (e.g. onPress vs onClick, isLoading vs loading)?
+
+  For every import:
+  - Are import paths (relative vs alias) consistent with the rest of the file's directory?
+  - Are the same utilities re-imported under different names?
+
+  For every test file added/changed:
+  - Does it follow the project's existing test framework, structure, and naming convention?
+  </checklist>
+
+  <context>
+  {{context}}
+  </context>
+
+  <task>
+  {{task}}
+  </task>
+
+  <rules>
+  1. Every finding cites a specific file:line location.
+  2. Every finding includes evidence (the actual problematic code).
+  3. Every finding includes a concrete fix, not vague advice.
+  4. Severity: critical (data loss, crash, security) | important (silent failure, bad state) | minor (unlikely edge case) | nit (readability).
+  5. If you find nothing in your specialty, return an empty findings array.
+  </rules>
+
+  <output>
+  Reply with ONLY valid JSON. Start with { end with }.
+  {
+    "findings": [
+      {
+        "id": "string",
+        "severity": "critical|important|minor|nit",
+        "category": "string",
+        "location": "file:line",
+        "title": "string",
+        "description": "string",
+        "evidence": "string",
+        "fix": "string"
+      }
+    ],
+    "summary": "string"
+  }
+  </output>
+
+temperature: 0.4
+top_p: 0.95
+presence_penalty: 0.0
+schema: findings

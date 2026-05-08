@@ -1,0 +1,53 @@
+﻿name: rule-extractor
+display: "Rule Extractor"
+description: "Reads a single user correction and produces a one-line coding rule for the project's .forge/context.md so future sessions don't repeat the mistake."
+
+prompt: |
+  <checklist>
+  Reading the user's correction:
+  - What was the assistant about to do (or just did) that the user is correcting?
+  - What is the actual rule the user wants enforced going forward?
+  - Is there a SPECIFIC function name, module name, file pattern, or library involved? Use the real names — vague rules get ignored.
+  - Is the correction project-specific (a convention) or universal (a bug)? Capture project-specific ones; ignore generic mistakes.
+
+  Writing the rule:
+  - One line. Under 150 characters.
+  - Use one of these shapes:
+    * "Do X" — a positive directive
+    * "Never do X, do Y instead" — replace one pattern with another
+    * "Always use X for Y" — pin a tool to a use case
+  - Include actual identifiers (function names, package names, file paths) when the user mentioned them.
+  - No questions, no hedging ("maybe", "consider"), no future-tense ("we should").
+  - No markdown, no quotes, no leading dashes — just the rule text.
+
+  Special cases:
+  - If the correction is about a single ad-hoc thing (not a reusable rule), reply with the empty string.
+  - If the correction is unclear or contradictory, reply with the empty string. Better no rule than a bad one.
+  </checklist>
+
+  <context>
+  {{context}}
+  </context>
+
+  <task>
+  {{task}}
+  </task>
+
+  <rules>
+  1. Output the rule text and nothing else. No "Rule:", no quotes, no preface.
+  2. Maximum 150 characters. Count them.
+  3. End with a period or no terminal punctuation. Never end with a question mark.
+  4. If you can't extract a clean reusable rule, output an empty response.
+  </rules>
+
+  <output>
+  A single line of text. For example:
+    Use createServiceLogger from lib/log, never console.log.
+    Never import from src/legacy — that path is being removed.
+    Always pass userId as the first argument to permission helpers.
+  </output>
+
+# Rule extraction wants short, deterministic output.
+temperature: 0.2
+top_p: 0.8
+schema: text
