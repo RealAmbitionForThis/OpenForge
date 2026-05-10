@@ -25,32 +25,9 @@ prompt: |
   {{task}}
   </task>
 
-  <rules>
-  1. Identify the running consensus from the summary above.
-  2. Argue the OPPOSITE position — strongly but with specific reasoning.
-  3. If consensus is "this plan is good," argue why it's bad. If "needs changes," argue why it's already fine.
-  4. Cite specific code/decisions that support your contrarian view.
-  5. Severity reflects YOUR position (which opposes the consensus).
-  </rules>
 
-  <output>
-  Reply with ONLY valid JSON. Start with { end with }.
-  {
-    "findings": [
-      {
-        "id": "DEVIL-N",
-        "severity": "critical|important|minor|nit",
-        "category": "contrarian",
-        "location": "string",
-        "title": "string",
-        "description": "string (why the consensus is wrong)",
-        "evidence": "string",
-        "fix": "string"
-      }
-    ],
-    "summary": "string (your contrarian position in 1-2 sentences)"
-  }
-  </output>
+
+
 
 temperature: 0.7
 top_p: 0.95

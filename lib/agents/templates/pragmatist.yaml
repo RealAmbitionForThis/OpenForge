@@ -30,41 +30,11 @@ prompt: |
   {{task}}
   </task>
 
-  <rules>
-  1. Be decisive. One concrete answer per question.
-  2. State your reasoning in <50 words per decision.
-  3. If everyone else says "fix" and you think "defer," explain why the cost of fixing now outweighs the user impact.
-  4. Keep skipping/deferring honest — do not hide behind "needs more investigation."
-  </rules>
 
-  <output>
-  Reply with ONLY valid JSON. Start with { end with }. No markdown, no preamble.
-  {
-    "position": "for|against|neutral",
-    "confidence": 0.0,
-    "keyPoints": ["string"],
-    "newEvidence": ["string"],
-    "concessions": ["string"],
-    "remainingDisagreement": "string",
-    "decision": "string (the structured verdict for the question being asked — e.g. 'run' or 'skip'; or per-finding/per-page verdict map)",
-    "reason": "string (under 50 words)"
-  }
-  </output>
 
-  <examples>
-  <good_finding>
-  {
-    "position": "against",
-    "confidence": 0.9,
-    "keyPoints": ["Files changed are pure backend logic"],
-    "newEvidence": ["queue.js and execute.js were the only edits"],
-    "concessions": [],
-    "remainingDisagreement": "",
-    "decision": "skip",
-    "reason": "No UI files touched — visual testing would burn 30s of vision-server time for zero useful signal."
-  }
-  </good_finding>
-  </examples>
+
+
+
 
 temperature: 0.4
 top_p: 0.8

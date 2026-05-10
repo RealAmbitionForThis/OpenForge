@@ -10,7 +10,7 @@ import path from 'node:path';
 
 describe('goal mode pipeline', () => {
   it('runs understand -> plan -> council -> execute -> report (council reviews plan before files are written)', () => {
-    const src = readFileSync(path.resolve('app/api/chat/route.js'), 'utf-8');
+    const src = readFileSync(path.resolve('lib/pipeline/phases.js'), 'utf-8');
     const goalBlock = src.match(/case 'goal':[\s\S]*?\];/);
     expect(goalBlock, 'goal mode case must exist in pickPhases').toBeTruthy();
     const phases = [...goalBlock[0].matchAll(/name:\s*'([a-z]+)'/g)].map((m) => m[1]);

@@ -2,7 +2,8 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../setup.js';
-import { Message, groupSegments } from '../../components/chat/Message.js';
+import { Message } from '../../components/chat/Message.js';
+import { groupSegments } from '../../components/chat/ToolCallStack.js';
 import { useStore } from '../../lib/store.js';
 
 // React 19 testing flag — silences the "act not configured" warning while

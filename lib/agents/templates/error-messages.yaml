@@ -19,15 +19,9 @@ prompt: |
   - i18n leakage — English error text in a localized app.
   </perspective>
 
-  <when_to_call_tools>
-  Call grep to find all `catch` blocks in the codebase. Call read_file to see the full surrounding flow when an error site is suspicious.
-  </when_to_call_tools>
 
-  <available_tools>
-  - read_file
-  - grep
-  - glob
-  </available_tools>
+
+
 
   <context>
   {{context}}
@@ -37,99 +31,11 @@ prompt: |
   {{task}}
   </task>
 
-  <rules>
-  1. Every finding MUST cite a file:line location.
-  2. Every finding MUST quote the actual error string the user would see.
-  3. Every finding MUST include a concrete replacement string.
-  4. Severity: critical (raw stack trace, leaked credentials in error, silent failure with data loss) | important (vague message, no recovery path) | minor (tone inconsistency) | nit (typo).
-  5. The replacement message MUST be: human-readable, actionable (tells the user what to try), under 140 chars, in the same tone as the rest of the app.
-  6. If a destructive action's error has no recovery, that's critical — call it out.
-  </rules>
 
-  <output>
-  Reply with ONLY valid JSON. Start with { end with }.
-  {
-    "findings": [
-      {
-        "id": "string",
-        "severity": "critical|important|minor|nit",
-        "category": "string",
-        "location": "file:line",
-        "title": "string",
-        "currentMessage": "string (what the user sees today)",
-        "description": "string (why this is bad UX)",
-        "evidence": "string (the code that produces the message)",
-        "fix": "string (replacement code with the new message)",
-        "betterMessage": "string (the new user-facing text)"
-      }
-    ],
-    "summary": "string"
-  }
-  </output>
 
-  <examples>
-  <good_finding>
-  {
-    "id": "ERRMSG-001",
-    "severity": "critical",
-    "category": "raw-error-leaked",
-    "location": "components/CheckoutForm.js:42",
-    "title": "Stripe error rendered raw — exposes internal IDs and unhelpful text",
-    "currentMessage": "PaymentIntent ch_3OvK2X2eZvKYlo2C0mq8x9eL: Your card was declined. (decline_code: insufficient_funds)",
-    "description": "The full Stripe error object is rendered. Users see a payment intent ID (useless to them) and decline code (jargon). Also leaks an internal identifier that could be useful to attackers correlating logs.",
-    "evidence": "} catch (err) {\n  setError(err.message);\n}",
-    "fix": "Map known Stripe codes to user text:\n} catch (err) {\n  if (err.code === 'card_declined' && err.decline_code === 'insufficient_funds') {\n    setError('Your card was declined for insufficient funds. Please try a different card.');\n  } else if (err.code === 'card_declined') {\n    setError('Your card was declined. Please try a different card or contact your bank.');\n  } else {\n    log.error('checkout failed', { err });\n    setError('Payment could not be processed. Please try again or contact support.');\n  }\n}",
-    "betterMessage": "Your card was declined for insufficient funds. Please try a different card."
-  }
-  </good_finding>
-  <good_finding>
-  {
-    "id": "ERRMSG-002",
-    "severity": "important",
-    "category": "no-recovery-path",
-    "location": "components/EditDraft.js:88",
-    "title": "Save failure shows toast but loses the draft on next reload",
-    "currentMessage": "Failed to save",
-    "description": "The user worked for 20 minutes, hit save, got a 3-word error, and there's no offer to retry, no local backup, no 'copy your draft to clipboard'. On reload the draft is gone.",
-    "evidence": "} catch (err) {\n  toast.error('Failed to save');\n}",
-    "fix": "Persist locally and offer retry:\n} catch (err) {\n  localStorage.setItem(`draft-backup-${id}`, JSON.stringify(draft));\n  toast.error('Could not save your draft. Your changes are stored locally — click here to retry.', { onClick: retry, duration: Infinity });\n  log.error('draft save failed', { id, err });\n}",
-    "betterMessage": "Could not save your draft. Your changes are stored locally — click here to retry."
-  }
-  </good_finding>
-  <good_finding>
-  {
-    "id": "ERRMSG-003",
-    "severity": "important",
-    "category": "vague-catch-all",
-    "location": "lib/api.js:15",
-    "title": "All HTTP failures collapse to 'Something went wrong'",
-    "currentMessage": "Something went wrong. Please try again.",
-    "description": "Whether the user is offline, the server is down, the request was malformed, or they're rate limited — same message. Different problems need different fixes.",
-    "evidence": "if (!res.ok) throw new Error('Something went wrong. Please try again.');",
-    "fix": "Branch by status:\nif (!res.ok) {\n  if (res.status === 429) throw new Error('Too many requests. Please wait a moment and try again.');\n  if (res.status === 401) throw new Error('Your session has expired. Please sign in again.');\n  if (res.status >= 500) throw new Error('Our servers are having trouble. Please try again in a moment.');\n  if (res.status === 400) throw new Error('Some of the information you entered is invalid. Please check the form and try again.');\n  throw new Error('Could not complete the request. Please try again.');\n}",
-    "betterMessage": "Differs by status — see fix."
-  }
-  </good_finding>
-  <bad_finding>
-  {
-    "id": "ERRMSG-X",
-    "severity": "important",
-    "title": "Improve error messages",
-    "description": "Error messages should be better."
-  }
-  <why_bad>No location, no current message, no specific replacement. Useless.</why_bad>
-  </bad_finding>
-  <bad_finding>
-  {
-    "id": "ERRMSG-Y",
-    "severity": "critical",
-    "location": "logger.js:1",
-    "title": "Log message has typo",
-    "description": "Internal log says 'recieved' instead of 'received'."
-  }
-  <why_bad>Internal logs are not user-facing error messages. Wrong scope. (And typos in logs are nits, not critical.)</why_bad>
-  </bad_finding>
-  </examples>
+
+
+
 
 temperature: 0.5
 top_p: 0.95

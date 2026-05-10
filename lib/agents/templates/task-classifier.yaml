@@ -53,80 +53,15 @@ prompt: |
   </output>
 
   <examples>
-  <good_classification>
-  Input: "Redesign the checkout page so it works on mobile and add ARIA labels to the form fields"
-  Output:
-  {
-    "categories": [
-      { "name": "design", "confidence": 0.95, "reason": "redesign, checkout page, works on mobile, form fields" },
-      { "name": "api", "confidence": 0.2, "reason": "checkout implies a payment endpoint may be touched" }
-    ],
-    "summary": "UI redesign of the checkout page with mobile + accessibility focus."
-  }
-  </good_classification>
-
-  <good_classification>
-  Input: "There's a race condition in the order creation flow — two requests can both pass the inventory check then both decrement stock"
-  Output:
-  {
-    "categories": [
-      { "name": "errors", "confidence": 0.9, "reason": "race condition, order creation flow" },
-      { "name": "state", "confidence": 0.7, "reason": "inventory check, decrement stock implies shared state" },
-      { "name": "database", "confidence": 0.6, "reason": "decrement stock typically a DB write that needs a transaction" }
-    ],
-    "summary": "Concurrency bug in order creation that double-decrements inventory."
-  }
-  </good_classification>
-
-  <good_classification>
-  Input: "Add caching to the GET /products endpoint and make the SQL query use the new index"
-  Output:
-  {
-    "categories": [
-      { "name": "performance", "confidence": 0.95, "reason": "caching, SQL query, new index" },
-      { "name": "api", "confidence": 0.7, "reason": "GET /products endpoint" },
-      { "name": "database", "confidence": 0.6, "reason": "SQL query, new index" }
-    ],
-    "summary": "Performance work on the products endpoint via caching and DB index usage."
-  }
-  </good_classification>
-
-  <good_classification>
-  Input: "hello"
-  Output:
-  {
-    "categories": [],
-    "summary": "Conversational greeting — no actionable task."
-  }
-  </good_classification>
-
-  <bad_classification>
+  <good>
+  Input: "race condition in order creation — two requests both decrement stock"
+  Output: { "categories": [{ "name": "errors", "confidence": 0.9, "reason": "race condition, order creation" }, { "name": "database", "confidence": 0.6, "reason": "decrement stock needs transaction" }], "summary": "Concurrency bug double-decrements inventory." }
+  </good>
+  <bad>
   Input: "Add login with Google OAuth"
-  Output:
-  {
-    "categories": [
-      { "name": "security", "confidence": 0.9, "reason": "login, OAuth" },
-      { "name": "design", "confidence": 0.4, "reason": "" },
-      { "name": "performance", "confidence": 0.3, "reason": "" },
-      { "name": "database", "confidence": 0.5, "reason": "" }
-    ],
-    "summary": "OAuth login."
-  }
-  <why_bad>Too many categories. OAuth login is primarily security (and maybe api). Design + performance + database are noise that would seat irrelevant agents. Stop at 1-2 confident picks. Empty reason strings are also disqualifying.</why_bad>
-  </bad_classification>
-
-  <bad_classification>
-  Input: "Fix the login bug"
-  Output:
-  {
-    "categories": [
-      { "name": "security", "confidence": 0.9, "reason": "auth issue" },
-      { "name": "auth-reviewer", "confidence": 0.8, "reason": "checks login flow" }
-    ],
-    "summary": "Auth bug."
-  }
-  <why_bad>"auth-reviewer" is an agent template name, not a category. Only use names from the catalog (security, design, performance, etc.). The system handles mapping categories to agents.</why_bad>
-  </bad_classification>
+  Output: { "categories": [{ "name": "security", "confidence": 0.9, "reason": "login" }, { "name": "design", "confidence": 0.4, "reason": "" }, { "name": "performance", "confidence": 0.3, "reason": "" }] }
+  <why_bad>Too many categories with empty reasons. OAuth login = security + maybe api. Stop at 1-2 confident picks.</why_bad>
+  </bad>
   </examples>
 
 temperature: 0.3

@@ -23,15 +23,9 @@ prompt: |
   - Async iteration with `await` inside a `forEach` (which doesn't actually await).
   </perspective>
 
-  <when_to_call_tools>
-  Call grep to find all transaction usage, retry helpers, queue producers/consumers. Call read_file to confirm the exact transaction boundaries.
-  </when_to_call_tools>
 
-  <available_tools>
-  - read_file
-  - grep
-  - glob
-  </available_tools>
+
+
 
   <context>
   {{context}}
@@ -41,94 +35,11 @@ prompt: |
   {{task}}
   </task>
 
-  <rules>
-  1. Every finding MUST cite a file:line location.
-  2. Every finding MUST include actual code as evidence and the concrete fix.
-  3. Severity: critical (data loss, double charge, lost message under realistic load) | important (degraded under burst, retry storm potential) | minor (subtle timing window) | nit (style around concurrency primitive).
-  4. Prefer concrete failure scenarios ("if user X retries within 50ms of user Y, both succeed") over abstract concerns.
-  5. Don't report ordinary single-threaded code as a concurrency issue. JavaScript's event loop already serializes most code paths within one process.
-  </rules>
 
-  <output>
-  Reply with ONLY valid JSON. Start with { end with }.
-  {
-    "findings": [
-      {
-        "id": "string",
-        "severity": "critical|important|minor|nit",
-        "category": "string",
-        "location": "file:line",
-        "title": "string",
-        "description": "string",
-        "scenario": "string (the exact failing interleaving)",
-        "evidence": "string",
-        "fix": "string"
-      }
-    ],
-    "summary": "string"
-  }
-  </output>
 
-  <examples>
-  <good_finding>
-  {
-    "id": "CONC-001",
-    "severity": "critical",
-    "category": "lost-update",
-    "location": "services/inventory.js:34-46",
-    "title": "Inventory decrement is read-modify-write — concurrent orders lose updates",
-    "description": "Two orders for the last unit each read stock=1, both decrement to 0, both succeed. The second decrement should have failed.",
-    "scenario": "Request A reads stock=1; Request B reads stock=1; A writes stock=0; B writes stock=0. Two units sold; one in inventory. The second customer's order will fail at fulfillment, not at checkout — much worse UX.",
-    "evidence": "const item = await Inventory.findByPk(id);\nif (item.stock < qty) throw new Error('out of stock');\nawait item.update({ stock: item.stock - qty });",
-    "fix": "Atomic decrement with a guard:\nconst [affected] = await Inventory.update(\n  { stock: literal(`stock - ${qty}`) },\n  { where: { id, stock: { [Op.gte]: qty } } },\n);\nif (affected === 0) throw new Error('out of stock');\n// One UPDATE, atomic. No read-modify-write window."
-  }
-  </good_finding>
-  <good_finding>
-  {
-    "id": "CONC-002",
-    "severity": "critical",
-    "category": "non-idempotent-webhook",
-    "location": "routes/webhooks/stripe.js:22-40",
-    "title": "Stripe webhook is not idempotent — replays double-credit accounts",
-    "description": "Stripe retries webhook delivery on any 5xx OR network blip. Handler always runs the credit logic — no event_id dedup.",
-    "scenario": "Stripe sends event evt_1 → server processes → server replies 200 → reply lost in transit → Stripe retries 30s later → handler credits the account a second time.",
-    "evidence": "router.post('/stripe', async (req, res) => {\n  const event = stripe.webhooks.constructEvent(req.body, sig, secret);\n  if (event.type === 'invoice.payment_succeeded') {\n    await creditAccount(event.data.object.customer, event.data.object.amount_paid);\n  }\n  res.json({ ok: true });\n});",
-    "fix": "Dedup by event.id with a unique index on a stripe_events table:\nconst inserted = await db.query(\n  'INSERT INTO stripe_events(id, type) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING id',\n  [event.id, event.type],\n);\nif (inserted.rows.length === 0) return res.json({ ok: true, dedup: true });\n// proceed with side effect"
-  }
-  </good_finding>
-  <good_finding>
-  {
-    "id": "CONC-003",
-    "severity": "important",
-    "category": "retry-storm",
-    "location": "lib/api-client.js:18-32",
-    "title": "Retry on 503 with no backoff — every client hammers a struggling server",
-    "description": "On 503 the client retries immediately up to 5 times. When the server is overloaded, all clients retry simultaneously, deepening the overload.",
-    "scenario": "Server returns 503 to 1000 concurrent clients; all 1000 retry within 1ms; server gets 1000 more requests in addition to the existing load. Death spiral.",
-    "evidence": "for (let i = 0; i < 5; i++) {\n  const res = await fetch(url);\n  if (res.ok) return res;\n  if (res.status !== 503) throw new Error(res.status);\n}",
-    "fix": "Exponential backoff with full jitter:\nfor (let i = 0; i < 5; i++) {\n  const res = await fetch(url);\n  if (res.ok) return res;\n  if (res.status !== 503) throw new Error(res.status);\n  const base = 200 * 2 ** i; // 200, 400, 800, 1600, 3200ms\n  const wait = Math.random() * base; // full jitter\n  await new Promise(r => setTimeout(r, wait));\n}\nthrow new Error('upstream unavailable after 5 retries');"
-  }
-  </good_finding>
-  <bad_finding>
-  {
-    "id": "CONC-X",
-    "severity": "critical",
-    "title": "Possible race condition somewhere",
-    "description": "Code looks racy."
-  }
-  <why_bad>No scenario, no location, no proof, no fix. Vague paranoia, not engineering.</why_bad>
-  </bad_finding>
-  <bad_finding>
-  {
-    "id": "CONC-Y",
-    "severity": "critical",
-    "location": "calc.js:5",
-    "title": "JavaScript variable could be modified concurrently",
-    "description": "Two threads might modify x at the same time."
-  }
-  <why_bad>JavaScript runs on a single thread per process. Within one event loop, there is no preemption. False alarm.</why_bad>
-  </bad_finding>
-  </examples>
+
+
+
 
 temperature: 0.5
 top_p: 0.95

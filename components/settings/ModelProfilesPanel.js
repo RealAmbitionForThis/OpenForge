@@ -107,9 +107,15 @@ export function ModelProfilesPanel({ config, onChange }) {
         <div style={{ marginTop: 8 }}>
           <div style={{ color: '#a1a1aa', fontSize: 12, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 8 }}>
             llama-server command for active profile:
+            {activeProfile.draft_model_path && activeProfile.server_command_with_drafter && (
+              <span style={{ background: 'rgba(234,179,8,0.15)', border: '1px solid rgba(234,179,8,0.4)', color: '#fbbf24', padding: '1px 6px', borderRadius: 3, fontSize: 10, fontWeight: 600 }}>MTP Enabled</span>
+            )}
             <button
               onClick={() => {
-                navigator.clipboard?.writeText(activeProfile.server_command);
+                const cmd = (activeProfile.draft_model_path && activeProfile.server_command_with_drafter)
+                  ? activeProfile.server_command_with_drafter
+                  : activeProfile.server_command;
+                navigator.clipboard?.writeText(cmd);
                 setCopyTick(Date.now());
                 setTimeout(() => setCopyTick(null), 1500);
               }}
@@ -140,8 +146,20 @@ export function ModelProfilesPanel({ config, onChange }) {
               margin: 0,
             }}
           >
-            {activeProfile.server_command}
+            {(activeProfile.draft_model_path && activeProfile.server_command_with_drafter)
+              ? activeProfile.server_command_with_drafter
+              : activeProfile.server_command}
           </pre>
+          {activeProfile.draft_model_path && !activeProfile.server_command_with_drafter && (
+            <div style={{ color: '#71717a', fontSize: 11, marginTop: 4 }}>
+              Download MTP drafter for ~2x speed boost.
+            </div>
+          )}
+          {!activeProfile.draft_model_path && activeProfile.server_command_with_drafter && (
+            <div style={{ color: '#71717a', fontSize: 11, marginTop: 4 }}>
+              Set <code style={{ background: 'rgba(255,255,255,0.05)', padding: '0 4px', borderRadius: 3 }}>draft_model_path</code> in your profile to enable MTP drafting (~2x speed).
+            </div>
+          )}
         </div>
       )}
     </div>

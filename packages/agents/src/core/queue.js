@@ -1,4 +1,5 @@
 import { createLogger } from './log.js';
+import { defaultConfig } from '../../../../lib/config/defaults.js';
 
 const log = createLogger('queue');
 
@@ -38,7 +39,7 @@ export class AgentQueue {
   _checkStall() {
     if (!this.running) return;
     const elapsed = Date.now() - this.running.startedAt;
-    const timeout = this.config?.agents?.execution_timeout || 300000;
+    const timeout = this.config?.agents?.execution_timeout || defaultConfig.agents.execution_timeout;
     if (elapsed > timeout * 2) {
       this._emit('stall', {
         agent: this.running.agentName,

@@ -7,11 +7,14 @@ const isTestMode = () => process.env.OPENFORGE_TEST_MODE === 'true';
 
 export async function GET() {
   if (isTestMode()) {
+    const config = getConfig();
+    const active = config?.models?.active || 'gemma-opus';
+    const profile = config?.models?.profiles?.[active];
     return Response.json({
       ok: true,
-      model: 'mock-qwen3.6-test',
-      activeProfile: 'qwen3.6',
-      profileDisplayName: 'Qwen3.6-35B-A3B (mock)',
+      model: `mock-${active}`,
+      activeProfile: active,
+      profileDisplayName: `${profile?.display_name || active} (mock)`,
       testMode: true,
     });
   }

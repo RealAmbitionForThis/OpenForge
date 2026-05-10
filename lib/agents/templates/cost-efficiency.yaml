@@ -24,15 +24,9 @@ prompt: |
   - Same prompt sent again instead of cached when the input hasn't changed.
   </perspective>
 
-  <when_to_call_tools>
-  Call grep for `await openai.`, `anthropic.`, `stripe.`, `fetch(` to find external calls. Call read_file to see the full surrounding loop and any cache layer.
-  </when_to_call_tools>
 
-  <available_tools>
-  - read_file
-  - grep
-  - glob
-  </available_tools>
+
+
 
   <context>
   {{context}}
@@ -42,94 +36,11 @@ prompt: |
   {{task}}
   </task>
 
-  <rules>
-  1. Every finding MUST cite a file:line location.
-  2. Every finding MUST include the actual code as evidence.
-  3. Every finding MUST include a concrete fix.
-  4. Every finding MUST include a rough cost estimate (orders of magnitude is fine: "100x cost", "$X per active user per day").
-  5. Severity: critical (orders-of-magnitude waste, runaway loop, missing rate limit on public path) | important (10x more calls than needed) | minor (small redundant call) | nit (could batch but not urgent).
-  </rules>
 
-  <output>
-  Reply with ONLY valid JSON. Start with { end with }.
-  {
-    "findings": [
-      {
-        "id": "string",
-        "severity": "critical|important|minor|nit",
-        "category": "string",
-        "location": "file:line",
-        "title": "string",
-        "description": "string",
-        "costImpact": "string (estimate)",
-        "evidence": "string",
-        "fix": "string"
-      }
-    ],
-    "summary": "string"
-  }
-  </output>
 
-  <examples>
-  <good_finding>
-  {
-    "id": "COST-001",
-    "severity": "critical",
-    "category": "n-plus-1-external",
-    "location": "services/enrichment.js:18-26",
-    "title": "Per-row LLM call to enrich each customer — 10000 customers = 10000 API calls",
-    "description": "Loops over all customers and calls openai.chat.completions for each. No batching, no caching, no concurrency limit.",
-    "costImpact": "10000 customers × $0.005/call = $50 per run. If this runs nightly, $1500/mo. With Anthropic Sonnet, ~$120 per run.",
-    "evidence": "for (const customer of customers) {\n  const enrichment = await openai.chat.completions.create({\n    model: 'gpt-4o',\n    messages: [{ role: 'user', content: `Enrich: ${customer.name}` }],\n  });\n  await saveEnrichment(customer.id, enrichment);\n}",
-    "fix": "Batch into a single prompt with N customers per call (chunks of 50-100), and cache by customer hash:\nconst chunks = chunk(customers, 50);\nfor (const batch of chunks) {\n  const cached = await Promise.all(batch.map(c => cache.get(`enrich:${c.hash}`)));\n  const todo = batch.filter((_, i) => !cached[i]);\n  if (todo.length === 0) continue;\n  const result = await openai.chat.completions.create({\n    model: 'gpt-4o-mini', // also cheaper model for enrichment\n    messages: [{ role: 'user', content: `Enrich each: ${JSON.stringify(todo.map(c => c.name))}` }],\n  });\n  // parse + save + cache.set per customer\n}\n// 10000 → ~200 calls → ~$1/run."
-  }
-  </good_finding>
-  <good_finding>
-  {
-    "id": "COST-002",
-    "severity": "critical",
-    "category": "no-rate-limit-on-public-path",
-    "location": "routes/ai-chat.js:8",
-    "title": "Public /api/chat endpoint calls Anthropic with no rate limit per IP",
-    "description": "Anyone can hit this endpoint without auth and trigger a paid LLM call. A modest scraper could run this 10/sec and burn through monthly budget in hours.",
-    "costImpact": "10 req/sec × 86400 sec × $0.003 = ~$2600/day in worst case.",
-    "evidence": "router.post('/chat', async (req, res) => {\n  const result = await anthropic.messages.create({\n    model: 'claude-opus-4-7',\n    messages: [{ role: 'user', content: req.body.message }],\n  });\n  res.json(result);\n});",
-    "fix": "Add auth + per-user rate limit + max input size:\nrouter.post('/chat',\n  requireAuth,\n  rateLimit({ windowMs: 60000, max: 20, keyGenerator: r => r.user.id }),\n  validateInput({ maxLength: 4000 }),\n  async (req, res) => { ... }\n);"
-  }
-  </good_finding>
-  <good_finding>
-  {
-    "id": "COST-003",
-    "severity": "important",
-    "category": "no-cache-same-input",
-    "location": "components/Translate.js:14",
-    "title": "Translation API called on every render — translates the same string repeatedly",
-    "description": "useEffect with no deps triggers on every parent re-render. Same source string gets re-translated each time, even when the user hasn't changed it.",
-    "costImpact": "If parent re-renders 5x per session, 5x the translation cost. With 1000 DAU and 10 strings, ~$0.50/day instead of $0.10/day.",
-    "evidence": "useEffect(() => {\n  translate(source).then(setTranslated);\n});",
-    "fix": "Add deps + memoize:\nuseEffect(() => {\n  const cached = translationCache.get(source);\n  if (cached) { setTranslated(cached); return; }\n  translate(source).then(t => { translationCache.set(source, t); setTranslated(t); });\n}, [source]);"
-  }
-  </good_finding>
-  <bad_finding>
-  {
-    "id": "COST-X",
-    "severity": "critical",
-    "title": "App might be expensive",
-    "description": "Watch the bills."
-  }
-  <why_bad>No code, no estimate, no actionable change. Worry, not a finding.</why_bad>
-  </bad_finding>
-  <bad_finding>
-  {
-    "id": "COST-Y",
-    "severity": "important",
-    "location": "math.js:1",
-    "title": "Function called twice in a function",
-    "description": "Math.sqrt(x) is called twice — should be cached."
-  }
-  <why_bad>Math.sqrt is local CPU. Not a billable external call. Wrong scope for this reviewer.</why_bad>
-  </bad_finding>
-  </examples>
+
+
+
 
 temperature: 0.4
 top_p: 0.95

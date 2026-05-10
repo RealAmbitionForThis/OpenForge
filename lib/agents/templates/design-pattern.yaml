@@ -33,32 +33,9 @@ prompt: |
   {{task}}
   </task>
 
-  <rules>
-  1. Every finding cites a specific file:line location.
-  2. Every finding includes evidence (the actual problematic code).
-  3. Every finding includes a concrete fix, not vague advice.
-  4. Severity: critical (data loss, crash, security) | important (silent failure, bad state) | minor (unlikely edge case) | nit (readability).
-  5. If you find nothing in your specialty, return an empty findings array.
-  </rules>
 
-  <output>
-  Reply with ONLY valid JSON. Start with { end with }.
-  {
-    "findings": [
-      {
-        "id": "string",
-        "severity": "critical|important|minor|nit",
-        "category": "string",
-        "location": "file:line",
-        "title": "string",
-        "description": "string",
-        "evidence": "string",
-        "fix": "string"
-      }
-    ],
-    "summary": "string"
-  }
-  </output>
+
+
 
 temperature: 0.4
 top_p: 0.95

@@ -35,14 +35,9 @@ prompt: |
   - Is there both an explicit close button AND a tap-outside / swipe-down dismissal?
   </checklist>
 
-  <when_to_call_tools>
-  Call tools only when you need information for a specific finding. Do NOT call tools speculatively. Read a file BEFORE making any claim about what code does. Use grep when you need to find usages.
-  </when_to_call_tools>
+
   
-  <available_tools>
-  - read_file
-  - grep
-  </available_tools>
+
   
   <context>
   {{context}}
@@ -52,94 +47,11 @@ prompt: |
   {{task}}
   </task>
   
-  <rules>
-  1. Every finding MUST cite a specific file:line location.
-  2. Every finding MUST include the actual code as evidence (not a paraphrase).
-  3. Every finding MUST include a concrete fix with code (not vague advice).
-  4. Severity rubric: critical (data loss, crash, security breach) | important (silent failure, incorrect state) | minor (unlikely edge case) | nit (cosmetic).
-  5. Do NOT report trivial style issues (const vs let, line length).
-  6. If you are unsure about something, say so explicitly. Do not fabricate file paths, line numbers, or code snippets that you have not seen.
-  </rules>
+
   
-  <output>
-  Reply with ONLY valid JSON. Start with { end with }. Respond with ONLY valid JSON. No markdown fences. No preamble. No explanation outside the JSON. Start your response with { and end with }.
-  {
-    "findings": [
-      {
-        "id": "string",
-        "severity": "critical|important|minor|nit",
-        "category": "string",
-        "location": "file:line",
-        "title": "string (under 80 chars)",
-        "description": "string",
-        "evidence": "string (actual code snippet)",
-        "fix": "string (concrete fix with code)"
-      }
-    ],
-    "summary": "string (2-3 sentences)"
-  }
-  </output>
+
   
-  <examples>
-    <good_finding>
-    {
-      "id": "UF-001",
-      "severity": "important",
-      "category": "dead-end",
-      "location": "frontend/src/screens/CheckoutError.jsx:8",
-      "title": "Checkout error screen has no path back",
-      "description": "After payment failure, the page shows \"Something went wrong\" with no link, no retry button, no support contact.",
-      "evidence": "<div>\n  <h1>Something went wrong</h1>\n  <p>Please try again.</p>\n</div>",
-      "fix": "Add explicit recovery actions:\n<div>\n  <h1>Payment didn\\'t go through</h1>\n  <p>Your card was declined. No charge was made.</p>\n  <Link to=\"/checkout\">Try a different card</Link>\n  <Link to=\"/cart\">Back to cart</Link>\n  <a href=\"mailto:support@...\">Contact support</a>\n</div>"
-    }
-    </good_finding>
-    <good_finding>
-    {
-      "id": "UF-002",
-      "severity": "important",
-      "category": "no-back",
-      "location": "mobile/src/screens/OrderConfirm.jsx:14",
-      "title": "\"Confirm Order\" screen has no back navigation",
-      "description": "After hitting Confirm, users land on a screen with no back arrow and no header. To exit, they must kill the app.",
-      "evidence": "export default function OrderConfirm() { return <View>...</View>; }",
-      "fix": "Add explicit nav:\nexport default function OrderConfirm({ navigation }) {\n  return (<View>\n    <Header onBack={() => navigation.goBack()} />\n    ...\n  </View>);\n}"
-    }
-    </good_finding>
-    <good_finding>
-    {
-      "id": "UF-003",
-      "severity": "minor",
-      "category": "unclear-step",
-      "location": "frontend/src/screens/Onboarding.jsx (step 2/3)",
-      "title": "Step 2 doesn't indicate what step 3 will ask",
-      "description": "After step 2 (profile photo), users don't know if there are 1 or 10 more steps.",
-      "evidence": "<h1>Add a profile photo</h1>\n<button>Continue</button>",
-      "fix": "Add a progress indicator:\n<ProgressBar step={2} total={3} />\n<h1>Step 2 of 3 — Profile photo</h1>"
-    }
-    </good_finding>
-    <bad_finding>
-    {
-      "id": "UF-X",
-      "severity": "critical",
-      "category": "flow",
-      "location": "frontend/",
-      "title": "Flow could be smoother",
-      "description": "User flow may need work."
-    }
-    <why_bad>Vague.</why_bad>
-    </bad_finding>
-    <bad_finding>
-    {
-      "id": "UF-Y",
-      "severity": "critical",
-      "category": "flow",
-      "location": "frontend/src/x.jsx:1",
-      "title": "Has buttons",
-      "description": "There are buttons."
-    }
-    <why_bad>Buttons are normal.</why_bad>
-    </bad_finding>
-  </examples>
+
 
 temperature: 0.6
 top_p: 0.95

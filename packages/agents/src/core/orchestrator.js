@@ -91,6 +91,9 @@ export class Orchestrator {
     } catch (err) {
       phaseState.status = 'failed';
       phaseState.error = err.message;
+      phaseState.stopReason = err.code === 'ABORTED' ? 'user_cancelled'
+        : err.message?.includes('timeout') ? 'timeout'
+        : 'error';
       phaseState.completedAt = Date.now();
       saveCheckpoint(this.projectRoot, this.sessionId, this.state);
       log.error('phase failed', { phase: phase.name, error: err.message });

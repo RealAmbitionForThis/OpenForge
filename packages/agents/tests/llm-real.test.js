@@ -22,7 +22,7 @@ describe('getClient', () => {
 });
 
 describe('parseLLMResponse', () => {
-  it('extracts content + reasoning_content + tool_calls', () => {
+  it('extracts content + reasoning_content + tool_calls (qwen profile)', () => {
     const data = {
       choices: [
         {
@@ -36,11 +36,29 @@ describe('parseLLMResponse', () => {
       ],
       usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
     };
-    const r = parseLLMResponse(data);
+    const qwenProfile = { thinking: { supported: true, format: 'qwen' } };
+    const r = parseLLMResponse(data, qwenProfile);
     expect(r.content).toBe('{"ok":true}');
     expect(r.thinking).toBe('I thought about this carefully.');
     expect(r.toolCalls).toHaveLength(1);
     expect(r.usage.total_tokens).toBe(15);
+  });
+
+  it('extracts gemma thinking from channel tags (default profile)', () => {
+    const data = {
+      choices: [
+        {
+          message: {
+            content: '<|channel>thought\nI reasoned here.<channel|>\n{"ok":true}',
+          },
+          finish_reason: 'stop',
+        },
+      ],
+      usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+    };
+    const r = parseLLMResponse(data);
+    expect(r.content).toBe('{"ok":true}');
+    expect(r.thinking).toBe('I reasoned here.');
   });
 
   it('throws on empty choices', () => {
@@ -71,42 +89,43 @@ describe('RealLLMClient request body', () => {
     resetClients();
   });
 
-  it('sets thinking-on sampling params and chat_template_kwargs:{enable_thinking:true} for thinking agents (Qwen3.6 explicit)', async () => {
+  it('uses gemma fallback: thinking-on sampling params, no chat_template_kwargs', async () => {
     const client = new RealLLMClient({});
-    await client.chat([{ role: 'user', content: 'hi' }], {
+    await client.chat([{ role: 'system', content: 'sys' }, { role: 'user', content: 'hi' }], {
       agent: { template: { name: 'critic' } }, thinking: true,
     });
     expect(captured.body.temperature).toBe(0.6);
     expect(captured.body.top_p).toBe(0.95);
     expect(captured.body.presence_penalty).toBe(0);
-    expect(captured.body.chat_template_kwargs).toEqual({ enable_thinking: true });
+    expect(captured.body.chat_template_kwargs).toBeUndefined();
+    expect(captured.body.messages[0].content).toMatch(/^<\|think\|>\n/);
   });
 
-  it('appends /think soft-switch to last user message for thinking agents (fallback for llama.cpp #20409)', async () => {
+  it('gemma fallback does not append /think soft-switch', async () => {
     const client = new RealLLMClient({});
     await client.chat([{ role: 'user', content: 'hi' }], {
       agent: { template: { name: 'critic' } }, thinking: true,
     });
-    expect(captured.body.messages[captured.body.messages.length - 1].content).toContain('/think');
+    expect(captured.body.messages[captured.body.messages.length - 1].content).not.toContain('/think');
   });
 
-  it('appends /no_think soft-switch to last user message for non-thinking agents', async () => {
+  it('gemma fallback does not append /no_think soft-switch', async () => {
     const client = new RealLLMClient({});
     await client.chat([{ role: 'user', content: 'hi' }], {
       agent: { template: { name: 'summarizer' } }, thinking: false,
     });
-    expect(captured.body.messages[captured.body.messages.length - 1].content).toContain('/no_think');
+    expect(captured.body.messages[captured.body.messages.length - 1].content).not.toContain('/no_think');
   });
 
-  it('sets no-think sampling params and chat_template_kwargs for non-thinking agents', async () => {
+  it('gemma fallback no-thinking: sampling has presence_penalty 0.0', async () => {
     const client = new RealLLMClient({});
     await client.chat([{ role: 'user', content: 'hi' }], {
       agent: { template: { name: 'summarizer' } }, thinking: false,
     });
     expect(captured.body.temperature).toBe(0.7);
     expect(captured.body.top_p).toBe(0.8);
-    expect(captured.body.presence_penalty).toBe(1.5);
-    expect(captured.body.chat_template_kwargs).toEqual({ enable_thinking: false });
+    expect(captured.body.presence_penalty).toBe(0.0);
+    expect(captured.body.chat_template_kwargs).toBeUndefined();
   });
 
   it('respects template overrides for sampling params', async () => {

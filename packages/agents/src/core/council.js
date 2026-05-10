@@ -2,6 +2,7 @@ import { Agent } from './agent.js';
 import { createLogger } from './log.js';
 import { checkConsensus, extractPosition, nextRoundSpeakers } from './consensus.js';
 import { MonitoredOperation, getRegistry } from './monitor.js';
+import { defaultConfig } from '../../../../lib/config/defaults.js';
 
 const log = createLogger('council');
 const noop = () => {};
@@ -106,8 +107,8 @@ export class Council {
 
   async run() {
     const op = new MonitoredOperation(`council: ${this.task.slice(0, 50)}`, {
-      timeout: this.config?.council?.timeout || 600000,
-      stallThreshold: 120000,
+      timeout: this.config?.council?.timeout || defaultConfig.council.timeout,
+      stallThreshold: this.config?.council?.stall_threshold_ms ?? defaultConfig.council.stall_threshold_ms,
       metadata: { sessionId: this.sessionId, members: this.agentNames },
       onProgress: (detail, elapsed) => {
         this.emit({ type: 'council_progress', round: detail?.round, totalRounds: this.maxRounds, elapsed });
@@ -275,7 +276,10 @@ export class Council {
       task: this.task,
       sessionId: this.sessionId,
       stream: true,
-      onToken: (tok, source) => this.emit({ type: 'council_token', agent: name, content: tok, source }),
+      onToken: (tok, source) => {
+        if (this._monitor) this._monitor.reportProgress({ round, agent: name });
+        this.emit({ type: 'council_token', agent: name, content: tok, source });
+      },
     });
     results[name] = result.parsed ?? null;
     this.lastParsedByAgent[name] = result.parsed;

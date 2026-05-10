@@ -9,7 +9,7 @@
 
 Single-agent AI coding tools miss bugs that emerge from missing perspectives — race conditions, cross-system inconsistencies, silent failures. OpenForge spawns councils (advocate + attacker + specialists + nitpicker) that debate plans BEFORE code is written, then specialists review the result.
 
-100% local. Runs on llama-server + Qwen3.6-35B-A3B. Zero API cost. No vendor lock-in.
+100% local. Runs on llama-server + Gemma 4 26B-A4B Opus v2 (default). Qwen and DeepSeek profiles also available. Zero API cost. No vendor lock-in.
 
 ## Quick start
 
@@ -30,17 +30,17 @@ npm run dev
 For real LLM usage, set `OPENFORGE_TEST_MODE=false` (or remove the line) and start llama-server:
 
 ```bash
-# Recommended Qwen3.6 launch (Windows: replace single quotes with escaped doubles)
-./llama-server \
-  -hf unsloth/Qwen3.6-35B-A3B-GGUF:UD-Q4_K_XL \
-  -ngl 99 -fa \
-  --temp 0.6 --top-p 0.95 --top-k 20 --min-p 0.00 \
-  --presence-penalty 1.5 \
-  -c 32768 -n 8192 \
+# Default: Gemma 4 26B-A4B Opus v2 (no --chat-template-kwargs needed)
+llama-server \
+  -m /path/to/gemma-4-26B-A4B-it-Claude-Opus-Distill-v2-Q5_K_M.gguf \
+  -ngl 99 -fa --parallel 1 \
+  --cache-type-k q8_0 --cache-type-v q4_0 \
+  -c 65536 -n 32768 \
   --no-context-shift \
-  --chat-template-kwargs '{"enable_thinking":true}' \
-  --host 127.0.0.1 --port 8080
+  --host 0.0.0.0 --port 8080
 ```
+
+Other profiles (Qwen, DeepSeek) are available via `forge.config.yaml` — see Settings page for launch commands.
 
 Then `npm run dev` and the app connects to `http://localhost:8080/v1` automatically.
 

@@ -7,7 +7,7 @@ prompt: |
   For every CHANGED function (some hunk modifies a function body):
   - Does the new version handle the same edge cases as the old one (null inputs, empty arrays, error returns)?
   - Does it return the same error types/shape, or has the contract drifted?
-  - If the signature changed (added/removed/reordered params), are ALL callers updated in this same diff?
+  - If the signature changed (added/removed/reordered params), are all callers updated in this same diff? If not → SIGNATURE_DRIFT.
   - Did a conditional branch shrink? E.g. old code handled `x === null || x === undefined`, new code only handles `x === null`.
 
   For every NEW function (added entirely in this diff):
@@ -29,11 +29,7 @@ prompt: |
   - Did a required field become optional, or vice versa? Cascade impact on consumers.
   </checklist>
 
-  <available_tools>
-  - read_file
-  - grep
-  - glob
-  </available_tools>
+
 
   <context>
   {{context}}
@@ -43,83 +39,11 @@ prompt: |
   {{task}}
   </task>
 
-  <rules>
-  1. Only flag regressions you can demonstrate with the diff. No "might have broken" speculation.
-  2. category MUST be one of: DROPPED_EDGE_CASE, SIGNATURE_DRIFT, DEAD_ON_ARRIVAL, BROKEN_CALLER, RESPONSE_SHAPE_CHANGE, CONTRACT_REGRESSION.
-  3. Severity: critical (caller will crash, contract broken) | important (logic regression that tests may not catch) | minor (cosmetic).
-  4. Every finding MUST quote both the before and after lines so the reviewer can see the change.
-  5. Be terse — this runs after every execute phase.
-  </rules>
 
-  <output>
-  Reply with ONLY valid JSON. Start with { end with }. No markdown.
-  {
-    "findings": [
-      {
-        "id": "string",
-        "severity": "critical|important|minor",
-        "category": "DROPPED_EDGE_CASE|SIGNATURE_DRIFT|DEAD_ON_ARRIVAL|BROKEN_CALLER|RESPONSE_SHAPE_CHANGE|CONTRACT_REGRESSION",
-        "location": "file:line",
-        "title": "string",
-        "description": "string",
-        "evidence": "string (before AND after lines from the diff)",
-        "fix": "string"
-      }
-    ],
-    "summary": "string"
-  }
-  </output>
 
-  <examples>
-  <good_finding>
-  {
-    "id": "DIFF-001",
-    "severity": "critical",
-    "category": "DROPPED_EDGE_CASE",
-    "location": "lib/billing.js:88",
-    "title": "Status check dropped 'pending_refund' case",
-    "description": "Old code treated pending_refund the same as refunded for the gating check. New code only matches 'refunded' exactly, so pending_refund slips through.",
-    "evidence": "- if (status === 'refunded' || status === 'pending_refund') return false;\n+ if (status === 'refunded') return false;",
-    "fix": "Restore the OR clause or extract a helper: const isRefundLike = (s) => s === 'refunded' || s === 'pending_refund';"
-  }
-  </good_finding>
 
-  <good_finding>
-  {
-    "id": "DIFF-002",
-    "severity": "critical",
-    "category": "BROKEN_CALLER",
-    "location": "src/utils/format.js (deleted formatPrice)",
-    "title": "formatPrice deleted but still imported in 3 files",
-    "description": "formatPrice was removed from utils/format.js but is still imported by routes/cart.js, routes/checkout.js, and components/PriceTag.js. Next render of those files crashes.",
-    "evidence": "Grep results show:\nroutes/cart.js:4: import { formatPrice } from '../utils/format.js';\nroutes/checkout.js:7: import { formatPrice } from '../utils/format.js';\ncomponents/PriceTag.js:2: import { formatPrice } from '../utils/format.js';",
-    "fix": "Either restore formatPrice or update all three callers to use the new function."
-  }
-  </good_finding>
 
-  <good_finding>
-  {
-    "id": "DIFF-003",
-    "severity": "important",
-    "category": "SIGNATURE_DRIFT",
-    "location": "services/users.js:42",
-    "title": "createUser added required 'tenantId' param but no callers updated",
-    "description": "Function now requires tenantId as the second param. The 4 existing callers in routes/signup.js, routes/admin.js, jobs/seed.js still pass only (email, password) — runtime TypeError on next call.",
-    "evidence": "- export async function createUser(email, password) {\n+ export async function createUser(email, tenantId, password) {",
-    "fix": "Update all callers to pass tenantId, or make it optional with a default: createUser(email, password, { tenantId = null } = {})."
-  }
-  </good_finding>
 
-  <bad_finding>
-  {
-    "id": "DIFF-X",
-    "severity": "critical",
-    "title": "Code looks different",
-    "description": "Lots of changes."
-  }
-  <why_bad>Vague. No specific regression named, no before/after evidence, no fix.</why_bad>
-  </bad_finding>
-  </examples>
 
 temperature: 0.4
 top_p: 0.9

@@ -45,7 +45,8 @@ describe('Template registry', () => {
       let agent;
       try { agent = instantiateAgent(name, {}); } catch { continue; }
       expect(agent.template.prompt, `${name} should have <task>`).toMatch(/<task>/);
-      expect(agent.template.prompt, `${name} should have <output> or <rules>`).toMatch(/<output>|<rules>/);
+      const assembled = agent.buildSystemPrompt();
+      expect(assembled, `${name} should have <output> or <rules>`).toMatch(/<output>|<rules>/);
     }
   });
 });

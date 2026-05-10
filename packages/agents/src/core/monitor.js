@@ -1,4 +1,5 @@
 import { createLogger } from './log.js';
+import { defaultConfig } from '../../../../lib/config/defaults.js';
 
 const log = createLogger('monitor');
 
@@ -10,7 +11,7 @@ export class MonitoredOperation {
   constructor(name, options = {}) {
     if (!name) throw new Error('MonitoredOperation requires a name');
     this.name = name;
-    this.timeout = options.timeout ?? 60000;
+    this.timeout = options.timeout ?? defaultConfig.agents.execution_timeout;
     this.pollInterval = options.pollInterval || null;
     this.pollFn = options.pollFn || null;
     this.onProgress = options.onProgress || null;
@@ -43,19 +44,14 @@ export class MonitoredOperation {
     const stallChecker = this.stallThreshold ? this._startStallChecker() : null;
     const poller = this.pollInterval && this.pollFn ? this._startPoller() : null;
 
+    this._startTimeoutNotifier();
+
     try {
-      const result = await Promise.race([fn(this), this._timeoutPromise()]);
+      const result = await fn(this);
       this.status = 'complete';
       return result;
     } catch (err) {
-      if (this._isTimeoutError(err)) {
-        this.status = 'timeout';
-        this.error = err.message;
-        this._killChildren();
-        if (this.onTimeout) {
-          try { await this.onTimeout(this); } catch {}
-        }
-      } else if (this.abortController.signal.aborted) {
+      if (this.abortController.signal.aborted) {
         this.status = 'aborted';
         this.error = err.message;
       } else {
@@ -104,14 +100,18 @@ export class MonitoredOperation {
     return err && typeof err.message === 'string' && err.message.includes('timed out after');
   }
 
-  _timeoutPromise() {
-    return new Promise((_, reject) => {
-      const t = setTimeout(() => {
-        reject(new Error(`${this.name} timed out after ${this.timeout}ms`));
-      }, this.timeout);
-      if (typeof t.unref === 'function') t.unref();
-      this._timers.push(t);
-    });
+  _startTimeoutNotifier() {
+    if (!this.timeout || this.timeout <= 0) return;
+    const t = setTimeout(() => {
+      log.warn('operation exceeded expected duration — still running', {
+        name: this.name, timeout: this.timeout, elapsed: this.elapsed(),
+      });
+      if (this.onTimeout) {
+        try { this.onTimeout(this); } catch {}
+      }
+    }, this.timeout);
+    if (typeof t.unref === 'function') t.unref();
+    this._timers.push(t);
   }
 
   _startStallChecker() {

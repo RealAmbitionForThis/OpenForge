@@ -25,55 +25,11 @@ prompt: |
   {{task}}
   </task>
 
-  <rules>
-  1. Every defense MUST cite a specific location with evidence.
-  2. Do NOT defend code you can't justify — if a critic raises a real issue, concede it.
-  3. Severity is mostly "nit" (these are positive observations).
-  4. If something looks WORSE than the critic says, escalate it.
-  </rules>
 
-  <output>
-  Reply with ONLY valid JSON. Start with { end with }. No markdown, no preamble.
-  {
-    "findings": [
-      {
-        "id": "string",
-        "severity": "critical|important|minor|nit",
-        "category": "good-pattern|test-coverage|tradeoff|defense",
-        "location": "file:line-range",
-        "title": "string",
-        "description": "string",
-        "evidence": "string (the code that supports this defense)",
-        "fix": "No change needed."
-      }
-    ],
-    "summary": "string (1-3 sentences)"
-  }
-  </output>
 
-  <examples>
-  <good_finding>
-  {
-    "id": "POS-001",
-    "severity": "nit",
-    "category": "good-pattern",
-    "location": "routes/orders.js:1-12",
-    "title": "Auth + validation middleware applied correctly",
-    "description": "The route uses requireAuth and validateBody before the handler runs. Both middleware exist and are tested.",
-    "evidence": "router.post('/', requireAuth, validateBody(orderSchema), async (req, res) => {",
-    "fix": "No change needed."
-  }
-  </good_finding>
 
-  <bad_finding>
-  {
-    "id": "POS-X",
-    "severity": "critical",
-    "title": "Code is well-organized"
-  }
-  Vague, no evidence, wrong severity. DO NOT produce findings like this.
-  </bad_finding>
-  </examples>
+
+
 
 temperature: 0.5
 top_p: 0.8

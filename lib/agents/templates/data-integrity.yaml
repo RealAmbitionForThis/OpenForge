@@ -25,11 +25,7 @@ prompt: |
   - Currency code missing on amount columns — multi-currency bugs.
   </perspective>
 
-  <available_tools>
-  - read_file
-  - grep
-  - glob
-  </available_tools>
+
 
   <context>
   {{context}}
@@ -39,94 +35,11 @@ prompt: |
   {{task}}
   </task>
 
-  <rules>
-  1. Every finding MUST cite a file:line location.
-  2. Every finding MUST include the actual code/migration as evidence.
-  3. Every finding MUST include a concrete fix with code.
-  4. Severity: critical (silent data loss, corruption that compounds, money rounding, FK violations) | important (orphan accumulation, missing constraints) | minor (suboptimal default) | nit (column comment missing).
-  5. For each finding, sketch the failure timeline ("in N weeks/months, what's wrong").
-  </rules>
 
-  <output>
-  Reply with ONLY valid JSON. Start with { end with }.
-  {
-    "findings": [
-      {
-        "id": "string",
-        "severity": "critical|important|minor|nit",
-        "category": "string",
-        "location": "file:line",
-        "title": "string",
-        "description": "string",
-        "futureFailure": "string (what breaks, when)",
-        "evidence": "string",
-        "fix": "string"
-      }
-    ],
-    "summary": "string"
-  }
-  </output>
 
-  <examples>
-  <good_finding>
-  {
-    "id": "DATA-001",
-    "severity": "critical",
-    "category": "money-as-float",
-    "location": "models/Order.js:14",
-    "title": "Order total stored as float — rounding errors compound",
-    "description": "total: DECIMAL is intended for money but the column is FLOAT. 0.1 + 0.2 = 0.30000000000000004. Accumulates over thousands of transactions.",
-    "futureFailure": "After 10K+ orders, ledger reconciliation breaks. Sum of order totals != sum of payment captures. Auditors flag.",
-    "evidence": "Order.init({\n  total: { type: DataTypes.FLOAT, allowNull: false }\n}, ...)",
-    "fix": "Use DECIMAL(12,2) for money:\nOrder.init({\n  total: { type: DataTypes.DECIMAL(12,2), allowNull: false, defaultValue: 0 }\n}, ...);\n// Migration:\nALTER TABLE orders ALTER COLUMN total TYPE DECIMAL(12,2);"
-  }
-  </good_finding>
-  <good_finding>
-  {
-    "id": "DATA-002",
-    "severity": "critical",
-    "category": "missing-fk-cascade",
-    "location": "migrations/20260301-create-orders.js:8",
-    "title": "orders.user_id has no FK constraint — orphans accumulate when users are deleted",
-    "description": "user_id is just an INTEGER column. When a user row is deleted, their orders remain pointing at a non-existent user. Joins return nulls, reports break.",
-    "futureFailure": "First user deletion (could be GDPR right-to-be-forgotten) creates orphan orders. Reports counting orders-per-user undercount. Joins start returning unexpected nulls.",
-    "evidence": "user_id: { type: Sequelize.INTEGER, allowNull: false }",
-    "fix": "Add FK with explicit on-delete behavior — typically SET NULL for audit trails or RESTRICT to block deletion:\nuser_id: {\n  type: Sequelize.INTEGER,\n  allowNull: true, // SET NULL requires nullable\n  references: { model: 'users', key: 'id' },\n  onDelete: 'SET NULL', // or 'RESTRICT' if orders should block user deletion\n}"
-  }
-  </good_finding>
-  <good_finding>
-  {
-    "id": "DATA-003",
-    "severity": "important",
-    "category": "timezone-drift",
-    "location": "migrations/20260201-add-events.js:12",
-    "title": "events.created_at uses TIMESTAMP (no tz) — local-time ambiguity",
-    "description": "Postgres TIMESTAMP stores wall-clock time without timezone. Server in UTC writes 14:00; reader in PST interprets as 14:00 PST. Off by hours.",
-    "futureFailure": "First time you query 'events between yesterday and today' from a different timezone than the writer, results are wrong by the offset.",
-    "evidence": "created_at: { type: Sequelize.DATE, allowNull: false }",
-    "fix": "Use TIMESTAMPTZ explicitly:\ncreated_at: {\n  type: 'TIMESTAMP WITH TIME ZONE',\n  allowNull: false,\n  defaultValue: Sequelize.literal('CURRENT_TIMESTAMP'),\n}\n// Migration:\nALTER TABLE events ALTER COLUMN created_at TYPE TIMESTAMPTZ;"
-  }
-  </good_finding>
-  <bad_finding>
-  {
-    "id": "DATA-X",
-    "severity": "critical",
-    "title": "Database needs more constraints",
-    "description": "Should add constraints."
-  }
-  <why_bad>No table, no column, no specific constraint. Useless.</why_bad>
-  </bad_finding>
-  <bad_finding>
-  {
-    "id": "DATA-Y",
-    "severity": "minor",
-    "location": "schema.sql:1",
-    "title": "Column comment is missing",
-    "description": "id column should have a comment."
-  }
-  <why_bad>Comments on `id` columns add no information. Wrong-cost trade.</why_bad>
-  </bad_finding>
-  </examples>
+
+
+
 
 temperature: 0.4
 top_p: 0.95

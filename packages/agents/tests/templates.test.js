@@ -26,7 +26,8 @@ describe('Core templates', () => {
     it(`${name} prompt contains <task> and <output> sections`, () => {
       const agent = new Agent(name);
       expect(agent.template.prompt).toMatch(/<task>/);
-      expect(agent.template.prompt).toMatch(/<output>|<rules>/);
+      const assembled = agent.buildSystemPrompt();
+      expect(assembled).toMatch(/<output>|<rules>/);
     });
   }
 });

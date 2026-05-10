@@ -18,15 +18,9 @@ prompt: |
   - Race conditions — if user clicks "search" 3 times in a row, does the latest result win, or do older responses overwrite newer ones?
   </perspective>
 
-  <when_to_call_tools>
-  Call grep when you need to find ALL useEffect calls or fetch calls in a component family. Call read_file when you need to inspect a hook's full implementation.
-  </when_to_call_tools>
 
-  <available_tools>
-  - read_file
-  - grep
-  - glob
-  </available_tools>
+
+
 
   <context>
   {{context}}
@@ -36,95 +30,11 @@ prompt: |
   {{task}}
   </task>
 
-  <rules>
-  1. Every finding MUST cite a file:line location.
-  2. Every finding MUST include the actual code as evidence.
-  3. Every finding MUST include a concrete fix with code.
-  4. Severity: critical (UI hangs visibly, data corruption from race) | important (no loading indicator on multi-second operations) | minor (could use a skeleton instead of spinner) | nit (animation polish).
-  5. Don't report missing loading states on operations that complete in <100ms (instant feel).
-  6. For each finding, name what the user would see right now without the fix ("blank screen for 1.2s" / "spinner that never clears on error").
-  </rules>
 
-  <output>
-  Reply with ONLY valid JSON. Start with { end with }. No markdown fences.
-  {
-    "findings": [
-      {
-        "id": "string",
-        "severity": "critical|important|minor|nit",
-        "category": "string",
-        "location": "file:line",
-        "title": "string (under 80 chars)",
-        "description": "string",
-        "evidence": "string",
-        "fix": "string",
-        "userSees": "string (what the user experiences without the fix)"
-      }
-    ],
-    "summary": "string"
-  }
-  </output>
 
-  <examples>
-  <good_finding>
-  {
-    "id": "LOAD-001",
-    "severity": "important",
-    "category": "missing-loading",
-    "location": "components/UserProfile.js:8-22",
-    "title": "Profile fetch shows blank screen during 1-2s API wait",
-    "description": "useEffect fetches /api/user but renders nothing until the response arrives. No loading indicator, no skeleton.",
-    "evidence": "const [user, setUser] = useState(null);\nuseEffect(() => { fetch('/api/user').then(r => r.json()).then(setUser); }, []);\nreturn <div>{user.name}</div>; // crashes if user is null",
-    "fix": "Add loading + error states and a skeleton:\nconst [user, setUser] = useState(null);\nconst [loading, setLoading] = useState(true);\nconst [error, setError] = useState(null);\nuseEffect(() => {\n  fetch('/api/user').then(r => r.json()).then(setUser).catch(setError).finally(() => setLoading(false));\n}, []);\nif (loading) return <ProfileSkeleton />;\nif (error) return <ErrorBanner error={error} onRetry={...} />;\nreturn <div>{user.name}</div>;",
-    "userSees": "blank white screen for 1-2 seconds after navigation, then content pops in. Crashes if /api/user fails."
-  }
-  </good_finding>
-  <good_finding>
-  {
-    "id": "LOAD-002",
-    "severity": "critical",
-    "category": "race-condition",
-    "location": "components/Search.js:14-20",
-    "title": "Search results race — older response can overwrite newer",
-    "description": "Three rapid keystrokes fire three concurrent fetches. The order of resolution is not guaranteed — typing 'foo' then 'bar' can land 'foo' results last.",
-    "evidence": "const onChange = (q) => {\n  fetch(`/api/search?q=${q}`).then(r => r.json()).then(setResults);\n};",
-    "fix": "Cancel stale requests with AbortController:\nconst ctrlRef = useRef(null);\nconst onChange = (q) => {\n  if (ctrlRef.current) ctrlRef.current.abort();\n  const ctrl = new AbortController();\n  ctrlRef.current = ctrl;\n  fetch(`/api/search?q=${q}`, { signal: ctrl.signal })\n    .then(r => r.json()).then(setResults)\n    .catch(e => e.name !== 'AbortError' && setError(e));\n};",
-    "userSees": "after typing fast, results sometimes match an earlier query — looks like a bug in search."
-  }
-  </good_finding>
-  <good_finding>
-  {
-    "id": "LOAD-003",
-    "severity": "important",
-    "category": "no-optimistic-update",
-    "location": "components/LikeButton.js:10",
-    "title": "Like button waits for server roundtrip — feels laggy",
-    "description": "Click handler fetches first, then updates state. On a 300ms connection users see 300ms of nothing before the heart fills.",
-    "evidence": "const onLike = async () => {\n  await fetch(`/api/posts/${id}/like`, { method: 'POST' });\n  setLiked(true);\n};",
-    "fix": "Update optimistically; roll back on error:\nconst onLike = async () => {\n  setLiked(true);\n  try {\n    await fetch(`/api/posts/${id}/like`, { method: 'POST' });\n  } catch (e) {\n    setLiked(false);\n    showToast('Could not like — try again');\n  }\n};",
-    "userSees": "click → 300ms of nothing → heart fills. Looks like the click didn't register."
-  }
-  </good_finding>
-  <bad_finding>
-  {
-    "id": "LOAD-X",
-    "severity": "important",
-    "title": "Add loading states",
-    "description": "Loading states would be nice."
-  }
-  <why_bad>Vague advice. No location, no specific async call, no fix. This is design philosophy, not a finding.</why_bad>
-  </bad_finding>
-  <bad_finding>
-  {
-    "id": "LOAD-Y",
-    "severity": "critical",
-    "location": "Button.js",
-    "title": "Button click takes 5ms — needs loading state",
-    "description": "Even instant operations should have spinners."
-  }
-  <why_bad>Operations under 100ms feel instant; adding a spinner makes them feel SLOWER. Wrong principle.</why_bad>
-  </bad_finding>
-  </examples>
+
+
+
 
 temperature: 0.4
 top_p: 0.95

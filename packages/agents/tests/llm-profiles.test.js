@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import './setup.js';
-import { RealLLMClient, parseLLMResponse, FALLBACK_PROFILE, resolveProfile, resetClients, getClient, MockLLMClient } from '../src/index.js';
+import { RealLLMClient, parseLLMResponse, FALLBACK_PROFILE, resolveProfile, resetClients, getClient, MockLLMClient, stripThinkingFromHistory, summarizeThinking } from '../src/index.js';
 
 const QWEN = {
   display_name: 'Qwen3.6',
@@ -56,6 +56,21 @@ const GENERIC = {
   thinking: { supported: true, format: 'generic', soft_switch: false, strip_from_history: true },
   sampling: { thinking: { temperature: 0.7 }, no_thinking: { temperature: 0.7 } },
   tools: { supported: false },
+  timeout: 5000,
+  retries: 1,
+};
+
+const GEMMA = {
+  display_name: 'Gemma Opus',
+  gguf: 'gemma-test',
+  context_size: 65536,
+  max_tokens: 32768,
+  thinking: { supported: true, format: 'gemma', strip_from_history: true },
+  sampling: {
+    thinking: { temperature: 0.6, top_p: 0.95, top_k: 20, presence_penalty: 0.0 },
+    no_thinking: { temperature: 0.7, top_p: 0.8, top_k: 20, presence_penalty: 0.0 },
+  },
+  tools: { supported: true, format: 'openai', presence_penalty_override: 0.0 },
   timeout: 5000,
   retries: 1,
 };
@@ -137,6 +152,36 @@ describe('parseLLMResponse() per thinking format', () => {
     };
     const r = parseLLMResponse(generic, GENERIC);
     expect(r.thinking).toBe('some reasoning');
+    expect(r.content).toBe('{"ok":true}');
+  });
+
+  it('gemma format extracts <|channel>thought tags from content', () => {
+    const gemma = {
+      choices: [{ message: { content: '<|channel>thought\nreasoning here\n<channel|>{"ok":true}' }, finish_reason: 'stop' }],
+      usage: { total_tokens: 10 },
+    };
+    const r = parseLLMResponse(gemma, GEMMA);
+    expect(r.thinking).toBe('reasoning here');
+    expect(r.content).toBe('{"ok":true}');
+  });
+
+  it('gemma format strips empty thinking blocks', () => {
+    const gemma = {
+      choices: [{ message: { content: '<|channel>thought\n<channel|>{"ok":true}' }, finish_reason: 'stop' }],
+      usage: { total_tokens: 10 },
+    };
+    const r = parseLLMResponse(gemma, GEMMA);
+    expect(r.thinking).toBeNull();
+    expect(r.content).toBe('{"ok":true}');
+  });
+
+  it('gemma format with no thinking block returns null thinking', () => {
+    const gemma = {
+      choices: [{ message: { content: '{"ok":true}' }, finish_reason: 'stop' }],
+      usage: { total_tokens: 10 },
+    };
+    const r = parseLLMResponse(gemma, GEMMA);
+    expect(r.thinking).toBeNull();
     expect(r.content).toBe('{"ok":true}');
   });
 
@@ -276,5 +321,149 @@ describe('getClient cache invalidation on profile switch', () => {
     const a = getClient(cfg);
     const b = getClient(cfg);
     expect(a).toBe(b);
+  });
+});
+
+describe('Gemma profile request body', () => {
+  let originalFetch;
+  let captured;
+
+  beforeEach(() => {
+    process.env.OPENFORGE_TEST_MODE = 'false';
+    captured = null;
+    originalFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn(async (url, init) => {
+      captured = { url, body: JSON.parse(init.body) };
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: '{}', reasoning_content: null }, finish_reason: 'stop' }],
+          usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    process.env.OPENFORGE_TEST_MODE = 'true';
+    resetClients();
+  });
+
+  it('gemma does NOT send chat_template_kwargs', async () => {
+    const client = new RealLLMClient(configWith('gemma', GEMMA));
+    await client.chat([{ role: 'user', content: 'hi' }], { agent: { template: { name: 'critic' } }, thinking: true });
+    expect(captured.body.chat_template_kwargs).toBeUndefined();
+  });
+
+  it('gemma prepends <|think|> to system message when thinking is on', async () => {
+    const client = new RealLLMClient(configWith('gemma', GEMMA));
+    await client.chat(
+      [{ role: 'system', content: 'You are a helper.' }, { role: 'user', content: 'hi' }],
+      { agent: { template: { name: 'critic' } }, thinking: true },
+    );
+    expect(captured.body.messages[0].content).toMatch(/^<\|think\|>\n/);
+  });
+
+  it('gemma does NOT prepend <|think|> when thinking is off', async () => {
+    const client = new RealLLMClient(configWith('gemma', GEMMA));
+    await client.chat(
+      [{ role: 'system', content: 'You are a helper.' }, { role: 'user', content: 'hi' }],
+      { agent: { template: { name: 'critic' } }, thinking: false },
+    );
+    expect(captured.body.messages[0].content).not.toContain('<|think|>');
+  });
+
+  it('gemma does not append /think soft-switch', async () => {
+    const client = new RealLLMClient(configWith('gemma', GEMMA));
+    await client.chat([{ role: 'user', content: 'hi' }], { agent: { template: { name: 'critic' } }, thinking: true });
+    const lastUser = captured.body.messages[captured.body.messages.length - 1];
+    expect(lastUser.content).not.toContain('/think');
+  });
+
+  it('sends cache_prompt: true in request body', async () => {
+    const client = new RealLLMClient(configWith('gemma', GEMMA));
+    await client.chat([{ role: 'user', content: 'hi' }], { agent: { template: { name: 'critic' } } });
+    expect(captured.body.cache_prompt).toBe(true);
+  });
+
+  it('gemma sampling has presence_penalty 0.0 for both modes', async () => {
+    const client = new RealLLMClient(configWith('gemma', GEMMA));
+    await client.chat([{ role: 'user', content: 'hi' }], { agent: { template: { name: 'critic' } }, thinking: true });
+    expect(captured.body.presence_penalty).toBe(0.0);
+
+    await client.chat([{ role: 'user', content: 'hi' }], { agent: { template: { name: 'summarizer' } }, thinking: false });
+    expect(captured.body.presence_penalty).toBe(0.0);
+  });
+
+  it('qwen still sends cache_prompt: true', async () => {
+    const client = new RealLLMClient(configWith('qwen', QWEN));
+    await client.chat([{ role: 'user', content: 'hi' }], { agent: { template: { name: 'critic' } } });
+    expect(captured.body.cache_prompt).toBe(true);
+  });
+});
+
+describe('stripThinkingFromHistory', () => {
+  it('strips <think> tags from assistant messages', () => {
+    const msgs = [
+      { role: 'user', content: 'hi' },
+      { role: 'assistant', content: '<think>reasoning</think>answer' },
+    ];
+    const result = stripThinkingFromHistory(msgs);
+    expect(result[1].content).toBe('answer');
+  });
+
+  it('strips gemma <|channel>thought tags from assistant messages', () => {
+    const msgs = [
+      { role: 'user', content: 'hi' },
+      { role: 'assistant', content: '<|channel>thought\nreasoning here\n<channel|>answer' },
+    ];
+    const result = stripThinkingFromHistory(msgs);
+    expect(result[1].content).toBe('answer');
+  });
+
+  it('strips both tag formats in the same message', () => {
+    const msgs = [
+      { role: 'assistant', content: '<think>a</think><|channel>thought\nb\n<channel|>answer' },
+    ];
+    const result = stripThinkingFromHistory(msgs);
+    expect(result[0].content).toBe('answer');
+  });
+
+  it('leaves non-assistant messages untouched', () => {
+    const msgs = [{ role: 'user', content: '<think>not stripped</think>' }];
+    const result = stripThinkingFromHistory(msgs);
+    expect(result[0].content).toBe('<think>not stripped</think>');
+  });
+
+  it('returns original message object when no tags present', () => {
+    const msgs = [{ role: 'assistant', content: 'clean' }];
+    const result = stripThinkingFromHistory(msgs);
+    expect(result[0]).toBe(msgs[0]);
+  });
+});
+
+describe('summarizeThinking', () => {
+  it('returns null for empty input', () => {
+    expect(summarizeThinking(null)).toBeNull();
+    expect(summarizeThinking('')).toBeNull();
+    expect(summarizeThinking('   ')).toBeNull();
+  });
+
+  it('returns short thinking content unchanged', () => {
+    expect(summarizeThinking('step 1: check the file')).toBe('step 1: check the file');
+  });
+
+  it('truncates thinking that exceeds maxLen', () => {
+    const long = 'x'.repeat(1000);
+    const result = summarizeThinking(long, 100);
+    expect(result.length).toBeLessThan(130);
+    expect(result).toContain('[…reasoning truncated]');
+  });
+
+  it('respects custom maxLen', () => {
+    const text = 'a'.repeat(50);
+    expect(summarizeThinking(text, 30)).toContain('[…reasoning truncated]');
+    expect(summarizeThinking(text, 100)).toBe(text);
   });
 });

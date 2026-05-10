@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, copyFileSync, unlinkSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, copyFileSync, unlinkSync, readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 
@@ -74,4 +74,9 @@ export function listCheckpoints(projectRoot) {
 
 export function hasCheckpoint(projectRoot, sessionId) {
   return existsSync(path.join(checkpointDir(projectRoot, sessionId), 'state.json'));
+}
+
+export function clearCheckpoint(projectRoot, sessionId) {
+  const dir = checkpointDir(projectRoot, sessionId);
+  if (existsSync(dir)) rmSync(dir, { recursive: true, force: true });
 }

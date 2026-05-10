@@ -1,14 +1,14 @@
 'use client';
 
-import { useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useStore } from '../../lib/store.js';
 import { Markdown } from '../chat/Markdown.js';
 
 const TAB_DEFS = [
-  { id: 'council', label: 'Council' },
-  { id: 'plan', label: 'Plan' },
-  { id: 'review', label: 'Review' },
-  { id: 'report', label: 'Report' },
+  { id: 'council', label: 'Council', hasData: (s) => s.councilMembers?.length > 0 },
+  { id: 'plan', label: 'Plan', hasData: (s) => s.planSteps?.length > 0 || s.plan || s.autoSelectedMode },
+  { id: 'review', label: 'Review', hasData: (s) => s.findings?.length > 0 || s.healthScore != null },
+  { id: 'report', label: 'Report', hasData: (s) => !!s.lastReportContent },
 ];
 
 function pickAutoTab(state) {
@@ -105,20 +105,26 @@ export function ArtifactPanel() {
       background: '#0d0d12', display: 'flex', flexDirection: 'column', minHeight: 0,
     }}>
       <div style={{ display: 'flex', alignItems: 'center', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
-        {TAB_DEFS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setArtifactTab(t.id)}
-            style={{
-              background: 'transparent', border: 'none', color: effectiveTab === t.id ? '#e4e4e7' : '#71717a',
-              fontSize: 12, padding: '10px 14px', cursor: 'pointer', fontFamily: 'monospace',
-              borderBottom: effectiveTab === t.id ? '2px solid #6366f1' : '2px solid transparent',
-            }}
-          >
-            {t.label}
-          </button>
-        ))}
+        {TAB_DEFS.map((t) => {
+          const has = t.hasData(state);
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setArtifactTab(t.id)}
+              style={{
+                background: 'transparent', border: 'none',
+                color: effectiveTab === t.id ? '#e4e4e7' : has ? '#a1a1aa' : '#3f3f46',
+                fontSize: 12, padding: '10px 14px', cursor: 'pointer', fontFamily: 'monospace',
+                borderBottom: effectiveTab === t.id ? '2px solid #6366f1' : '2px solid transparent',
+                display: 'flex', alignItems: 'center', gap: 5,
+              }}
+            >
+              {t.label}
+              {has && <span style={{ width: 5, height: 5, borderRadius: '50%', background: effectiveTab === t.id ? '#6366f1' : '#22c55e' }} />}
+            </button>
+          );
+        })}
         <button
           type="button"
           onClick={toggle}
@@ -156,17 +162,43 @@ export function ArtifactPanel() {
               {planSteps?.length > 0 ? (
                 <ol style={{ paddingLeft: 18 }}>
                   {planSteps.map((s) => (
-                    <li key={s.id} style={{ marginBottom: 8, fontSize: 13, color: '#e4e4e7' }}>
-                      <div>{s.description}</div>
+                    <li key={s.id} style={{ marginBottom: 12, fontSize: 13, color: '#e4e4e7' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        {s.action && (
+                          <span style={{ fontSize: 10, textTransform: 'uppercase', color: s.action === 'create' ? '#22c55e' : s.action === 'delete' ? '#ef4444' : '#3b82f6', background: 'rgba(255,255,255,0.04)', padding: '1px 5px', borderRadius: 3, letterSpacing: '0.04em' }}>{s.action}</span>
+                        )}
+                        <span>{s.description}</span>
+                      </div>
                       {s.files?.length > 0 && (
                         <div style={{ fontSize: 11, color: '#71717a', marginTop: 2 }}>
                           {s.files.map((f) => <code key={f} style={{ marginRight: 6 }}>{f}</code>)}
                         </div>
                       )}
+                      {s.dependencies?.length > 0 && (
+                        <div style={{ fontSize: 10, color: '#52525b', marginTop: 2 }}>depends on: {s.dependencies.join(', ')}</div>
+                      )}
                     </li>
                   ))}
                 </ol>
               ) : <div style={{ color: '#71717a', fontSize: 12 }}>No plan steps yet.</div>}
+
+              {councilVerdict && (
+                <div style={{ marginTop: 16, padding: 12, background: 'rgba(99,102,241,0.06)', border: '1px solid rgba(99,102,241,0.2)', borderRadius: 6 }}>
+                  <h4 style={{ margin: '0 0 6px 0', fontSize: 12, color: '#a5b4fc' }}>Council directives</h4>
+                  <div style={{ fontSize: 12, color: '#e4e4e7' }}>
+                    Verdict: <strong>{councilVerdict.result}</strong>
+                  </div>
+                  {councilVerdict.changes?.length > 0 && (
+                    <ul style={{ marginTop: 6, paddingLeft: 18, color: '#d4d4d8', fontSize: 12 }}>
+                      {councilVerdict.changes.map((c, i) => <li key={i} style={{ marginBottom: 3 }}>{c}</li>)}
+                    </ul>
+                  )}
+                </div>
+              )}
+
+              {councilTranscript?.length > 0 && (
+                <PlanCouncilDetail transcript={councilTranscript} />
+              )}
             </>
           ) : <Empty hint="No plan yet. Send a message in plan or build mode." />
         )}
@@ -476,6 +508,43 @@ function CouncilRounds({ transcript, summaries, speaker, streaming, currentRound
           )}
         </div>
       ))}
+    </div>
+  );
+}
+
+function PlanCouncilDetail({ transcript }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div style={{ marginTop: 12 }}>
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        style={{ background: 'transparent', border: 'none', color: '#a5b4fc', fontSize: 11, cursor: 'pointer', padding: 0, fontFamily: 'monospace' }}
+      >
+        {open ? '▼' : '▶'} Council discussion ({transcript.length} statements)
+      </button>
+      {open && (
+        <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
+          {transcript.map((entry, i) => {
+            const pos = typeof entry.position === 'string' ? entry.position : entry.position?.position;
+            const content = typeof entry.content === 'string' ? entry.content : (entry.content == null ? '' : JSON.stringify(entry.content).slice(0, 500));
+            return (
+              <div key={i} style={{ padding: 8, background: '#141420', border: '1px solid rgba(255,255,255,0.04)', borderRadius: 4 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <span style={{ fontSize: 10, textTransform: 'uppercase', color: '#71717a', letterSpacing: 1 }}>{entry.agent}</span>
+                  {pos && <span style={{ fontSize: 10, color: positionColor(pos), textTransform: 'uppercase' }}>· {pos}</span>}
+                  <span style={{ fontSize: 10, color: '#52525b' }}>R{entry.round}</span>
+                </div>
+                {content && (
+                  <div style={{ marginTop: 4, fontSize: 11, color: '#d4d4d8', lineHeight: 1.5 }}>
+                    <Markdown>{content}</Markdown>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

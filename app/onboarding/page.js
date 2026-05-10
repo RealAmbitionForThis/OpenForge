@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 export default function OnboardingPage() {
   const router = useRouter();
   const [endpoint, setEndpoint] = useState('http://localhost:8080/v1');
-  const [model, setModel] = useState('qwen3.6-35b-a3b');
+  const [model, setModel] = useState('gemma-4-26b-a4b-opus-v2');
   const [project, setProject] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);

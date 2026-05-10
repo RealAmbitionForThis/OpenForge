@@ -5,6 +5,7 @@ import yaml from 'js-yaml';
 import { getClient } from './llm.js';
 import { runWithRetry } from './validator.js';
 import { injectPlaceholders } from './prompt.js';
+import { getSharedSuffix } from './shared-prompt.js';
 import { createLogger } from './log.js';
 
 const log = createLogger('agent');
@@ -73,7 +74,9 @@ export class Agent {
       platform: process.platform,
       ...values,
     };
-    return injectPlaceholders(this.template.prompt || '', allValues);
+    const base = injectPlaceholders(this.template.prompt || '', allValues);
+    const suffix = getSharedSuffix(this.template.schema);
+    return suffix ? base + suffix : base;
   }
 
   buildMessages({ context = '', task = '', priorMessages = null, extraNote = null }) {

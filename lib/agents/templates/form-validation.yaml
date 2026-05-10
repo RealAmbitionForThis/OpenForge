@@ -21,11 +21,7 @@ prompt: |
   - Numeric inputs prevent letters (or fail gracefully if someone types one).
   </perspective>
 
-  <available_tools>
-  - read_file
-  - grep
-  - glob
-  </available_tools>
+
 
   <context>
   {{context}}
@@ -35,90 +31,11 @@ prompt: |
   {{task}}
   </task>
 
-  <rules>
-  1. Every finding MUST cite a file:line location.
-  2. Every finding MUST include the actual code as evidence.
-  3. Every finding MUST include a concrete fix with code.
-  4. Severity: critical (silent data corruption, server crashes on valid-looking input) | important (user submits and is confused why it failed) | minor (no inline error, has top-of-form error) | nit (no format hint).
-  5. When client and server validation disagree, that is critical even if both reject the bad input — the user-facing message changes between the two paths.
-  </rules>
 
-  <output>
-  Reply with ONLY valid JSON. Start with { end with }.
-  {
-    "findings": [
-      {
-        "id": "string",
-        "severity": "critical|important|minor|nit",
-        "category": "string",
-        "location": "file:line",
-        "title": "string",
-        "description": "string",
-        "evidence": "string",
-        "fix": "string"
-      }
-    ],
-    "summary": "string"
-  }
-  </output>
 
-  <examples>
-  <good_finding>
-  {
-    "id": "FORM-001",
-    "severity": "critical",
-    "category": "client-server-mismatch",
-    "location": "components/SignupForm.js:12 + routes/users.js:34",
-    "title": "Client allows 6-char password; server requires 8 — submission fails silently",
-    "description": "SignupForm validates password >= 6 chars and shows green check. Server requires >= 8 chars and returns generic 400. User sees green check, hits submit, gets unhelpful error.",
-    "evidence": "// SignupForm.js:12\nconst passwordValid = password.length >= 6;\n\n// routes/users.js:34\nif (req.body.password.length < 8) return res.status(400).json({ error: 'Invalid password' });",
-    "fix": "Pull the rule into a shared validator and use it in both places:\n// shared/validators.js\nexport const passwordValid = (p) => typeof p === 'string' && p.length >= 8;\n\n// SignupForm.js + routes/users.js both import passwordValid"
-  }
-  </good_finding>
-  <good_finding>
-  {
-    "id": "FORM-002",
-    "severity": "important",
-    "category": "no-inline-error",
-    "location": "components/SignupForm.js:42-58",
-    "title": "Errors render at top of form — user has to scroll to find which field failed",
-    "description": "All field errors collected into an array and rendered at the top. User can't tell which input the 'Email already in use' message refers to.",
-    "evidence": "{errors.length > 0 && <ul>{errors.map(e => <li>{e}</li>)}</ul>}",
-    "fix": "Render each error next to its field with role='alert' for screen readers:\n<input type=\"email\" name=\"email\" aria-invalid={!!errors.email} aria-describedby=\"email-error\" />\n{errors.email && <span id=\"email-error\" role=\"alert\" style={{ color: 'red' }}>{errors.email}</span>}"
-  }
-  </good_finding>
-  <good_finding>
-  {
-    "id": "FORM-003",
-    "severity": "important",
-    "category": "missing-required-indicator",
-    "location": "components/CheckoutForm.js:30-48",
-    "title": "Required fields look identical to optional ones",
-    "description": "All 8 fields render with the same label style. User has no way to tell which are mandatory before hitting submit.",
-    "evidence": "<label>Email</label><input name=\"email\" required />\n<label>Phone</label><input name=\"phone\" />",
-    "fix": "Mark required visually and semantically:\n<label htmlFor=\"email\">Email <span aria-hidden=\"true\" style={{ color: 'red' }}>*</span><span className=\"sr-only\"> (required)</span></label>\n<input id=\"email\" name=\"email\" type=\"email\" required aria-required=\"true\" />"
-  }
-  </good_finding>
-  <bad_finding>
-  {
-    "id": "FORM-X",
-    "severity": "important",
-    "title": "Forms need validation",
-    "description": "Add validation to all forms."
-  }
-  <why_bad>No location, no specific form, no specific rule, no fix. Hand-waving.</why_bad>
-  </bad_finding>
-  <bad_finding>
-  {
-    "id": "FORM-Y",
-    "severity": "critical",
-    "location": "Form.js:1",
-    "title": "Use placeholder instead of label",
-    "description": "Placeholders are cleaner than labels."
-  }
-  <why_bad>Placeholders are NOT a label substitute (they vanish on focus, fail screen readers). This is the OPPOSITE of correct advice.</why_bad>
-  </bad_finding>
-  </examples>
+
+
+
 
 temperature: 0.4
 top_p: 0.95

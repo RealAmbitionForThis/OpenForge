@@ -16,18 +16,16 @@ prompt: |
 
   For every REMOVED safety line, look at the corresponding ADDED lines (lines beginning with `+`) in the same hunk:
   - Is there an equivalent replacement? A renamed variable, a moved check, a different style of guard that still covers the same case?
-  - If yes: NOT a finding. The safety check moved/renamed, not deleted.
+  - If yes: NOT a finding. An equivalent replacement means the safety check moved/renamed, not deleted.
   - If no: SAFETY_REMOVAL — flag at severity critical with the removed lines as evidence.
+  Only flag REMOVALS that have NO replacement in the same hunk.
 
   For every ADDED function / route handler / async block:
   - Is there ANY error handling (try/catch, .catch, error callback)? If absent, flag at important.
   - Does it touch user input WITHOUT a validation call? Flag at important.
   </checklist>
 
-  <available_tools>
-  - read_file
-  - grep
-  </available_tools>
+
 
   <context>
   {{context}}
@@ -37,97 +35,11 @@ prompt: |
   {{task}}
   </task>
 
-  <rules>
-  1. Only flag REMOVALS that have NO replacement in the same hunk. Replaced safety = OK.
-  2. Every finding MUST quote the removed lines verbatim as evidence.
-  3. category MUST be one of: SAFETY_REMOVAL, MISSING_ERROR_HANDLING, UNVALIDATED_INPUT.
-  4. severity is critical for SAFETY_REMOVAL, important otherwise.
-  5. Be terse — this runs after every execute phase, don't explain at length.
-  </rules>
 
-  <output>
-  Reply with ONLY valid JSON. Start with { end with }. No markdown, no preamble.
-  {
-    "findings": [
-      {
-        "id": "string",
-        "severity": "critical|important",
-        "category": "SAFETY_REMOVAL|MISSING_ERROR_HANDLING|UNVALIDATED_INPUT",
-        "location": "file:line",
-        "title": "string (under 80 chars)",
-        "description": "string (what was removed and why it matters)",
-        "evidence": "string (the removed lines, verbatim)",
-        "fix": "string (restore the check or add an equivalent)"
-      }
-    ],
-    "summary": "string"
-  }
-  </output>
 
-  <examples>
-  <good_finding>
-  {
-    "id": "SAFE-001",
-    "severity": "critical",
-    "category": "SAFETY_REMOVAL",
-    "location": "routes/orders.js:42-46",
-    "title": "try/catch around payment call removed without replacement",
-    "description": "The try/catch wrapping stripe.charges.create was deleted. If the API call now throws (rate limit, network error, bad card), the request handler crashes the process and the user sees a 500 with no error tracking.",
-    "evidence": "- try {\n-   await stripe.charges.create({ amount, source });\n- } catch (err) {\n-   logger.error('charge failed', { err, userId });\n-   return res.status(402).json({ error: 'Payment failed' });\n- }",
-    "fix": "Restore the catch block or use an outer error-handling middleware that catches and reports."
-  }
-  </good_finding>
 
-  <good_finding>
-  {
-    "id": "SAFE-002",
-    "severity": "critical",
-    "category": "SAFETY_REMOVAL",
-    "location": "src/routes/admin.js:8",
-    "title": "requireAdmin middleware removed from /admin/* route",
-    "description": "Route now bound directly without the requireAdmin guard. Any logged-in user can hit admin endpoints.",
-    "evidence": "- router.use('/admin', requireAuth, requireAdmin);\n+ router.use('/admin', requireAuth);",
-    "fix": "Re-add requireAdmin: router.use('/admin', requireAuth, requireAdmin);"
-  }
-  </good_finding>
 
-  <good_finding>
-  {
-    "id": "SAFE-003",
-    "severity": "important",
-    "category": "MISSING_ERROR_HANDLING",
-    "location": "services/email.js:12-22",
-    "title": "New sendEmail function has no error handling",
-    "description": "The added function awaits sgMail.send without a try/catch. A transient SendGrid 5xx will surface as an unhandled promise rejection and crash the process.",
-    "evidence": "+ export async function sendEmail(to, body) {\n+   await sgMail.send({ to, from: SENDER, subject: 'hi', text: body });\n+ }",
-    "fix": "Wrap in try/catch and log/throw a typed error: try { await sgMail.send(...) } catch (err) { log.error('email send failed', { to, err }); throw new EmailDeliveryError(err); }"
-  }
-  </good_finding>
 
-  <bad_finding>
-  {
-    "id": "SAFE-X",
-    "severity": "critical",
-    "category": "SAFETY_REMOVAL",
-    "location": "routes/foo.js:10",
-    "title": "Code changed",
-    "description": "Some lines were removed."
-  }
-  <why_bad>No specific safety mechanism named, no evidence quoted, no fix. This is noise.</why_bad>
-  </bad_finding>
-
-  <bad_finding>
-  {
-    "id": "SAFE-Y",
-    "severity": "critical",
-    "category": "SAFETY_REMOVAL",
-    "location": "routes/foo.js:42",
-    "title": "Comment was removed",
-    "description": "// TODO: handle errors comment was deleted."
-  }
-  <why_bad>A comment is not a safety check. False positive on a non-issue.</why_bad>
-  </bad_finding>
-  </examples>
 
 temperature: 0.3
 top_p: 0.9

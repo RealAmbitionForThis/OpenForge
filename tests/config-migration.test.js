@@ -41,7 +41,7 @@ describe('migrateConfig() — old flat llm → models.profiles', () => {
     expect(profile.gguf).toBe('qwen3.6-old');
     expect(profile.context_size).toBe(32768);
     expect(profile.max_tokens).toBe(8192);
-    expect(profile.thinking.format).toBe('qwen');
+    expect(profile.thinking.format).toBe('gemma');
     expect(profile.thinking.soft_switch).toBe(true);
     expect(profile.sampling.no_thinking.temperature).toBe(0.7);
     expect(profile.sampling.no_thinking.presence_penalty).toBe(1.5);

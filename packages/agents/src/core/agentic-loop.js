@@ -1,8 +1,10 @@
 import { compactMessages, shouldCompact } from './compact-messages.js';
-import { stripThinkingFromHistory } from './llm.js';
+import { stripThinkingFromHistory, summarizeThinking } from './llm.js';
 import { assertWithinContext } from './context.js';
 import { createLogger } from './log.js';
 import { MonitoredOperation, getRegistry } from './monitor.js';
+import { drain as drainSteerMessages } from './steer-queue.js';
+import { defaultConfig } from '../../../../lib/config/defaults.js';
 
 const log = createLogger('agentic-loop');
 
@@ -38,11 +40,16 @@ export async function agenticLoop({
   let working = [...messages];
   const callHistory = [];
   const totalUsage = { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 };
+  const accumulatedThinking = [];
+  // Messages before this index are from prior turns — strip thinking from
+  // those. Messages at or after this index are part of the current tool-call
+  // chain and must keep their thoughts intact.
+  const turnStartIdx = working.length;
 
   const agentName = agent?.template?.name || 'agent';
   const loopOp = new MonitoredOperation(`agent-loop: ${agentName}`, {
-    timeout: config?.agents?.execution_timeout || 300000,
-    stallThreshold: 60000,
+    timeout: config?.agents?.execution_timeout || defaultConfig.agents.execution_timeout,
+    stallThreshold: config?.agents?.stall_threshold ?? defaultConfig.agents.stall_threshold,
     signal: abortSignal,
     metadata: { agent: agentName, sessionId },
     onProgress: (detail, elapsed) => {
@@ -71,11 +78,24 @@ export async function agenticLoop({
 
     loopMonitor.reportProgress({ iteration: iter });
 
+    if (sessionId) {
+      const steered = drainSteerMessages(sessionId);
+      for (const msg of steered) {
+        working.push({ role: 'user', content: `[user guidance] ${msg}` });
+        emit({ type: 'steer', content: msg, agent: agentName, sessionId });
+        log.info('injected steer message', { sessionId, agent: agentName, iteration: iter });
+      }
+    }
+
     if (shouldCompact(working, contextBudget) && summarizer) {
       working = await compactMessages(working, contextBudget, summarizer);
     }
 
-    const messagesForCall = stripThinkingFromHistory(working);
+    // Strip thinking only from prior-turn messages. Within the current
+    // tool-call chain, thoughts must stay intact to avoid cyclical reasoning.
+    const messagesForCall = turnStartIdx > 0
+      ? [...stripThinkingFromHistory(working.slice(0, turnStartIdx)), ...working.slice(turnStartIdx)]
+      : [...working];
 
     if (config?.llm?.context_size) {
       assertWithinContext(messagesForCall, config.llm.context_size);
@@ -85,8 +105,8 @@ export async function agenticLoop({
     // (model stuck), timeout matches the profile. Independent timeout from
     // the outer loop so a single stuck call doesn't kill the whole agent.
     const llmOp = new MonitoredOperation(`llm-call: ${agentName}`, {
-      timeout: config?.llm?.timeout || 120000,
-      stallThreshold: 30000,
+      timeout: config?.llm?.timeout || defaultConfig.llm.timeout,
+      stallThreshold: config?.agents?.llm_stall_threshold ?? defaultConfig.agents.llm_stall_threshold,
       parent: loopMonitor,
       signal: abortSignal,
       metadata: { agent: agentName, sessionId, iteration: iter },
@@ -122,12 +142,33 @@ export async function agenticLoop({
       totalUsage.total_tokens += response.usage.total_tokens || 0;
     }
 
+    if (response.thinking) accumulatedThinking.push(response.thinking);
+
     const toolCalls = response.toolCalls || [];
+
+    if (response.loopTruncated) {
+      emit({ type: 'loop_detected', source: 'stream', agent: agentName });
+      log.warn('stream loop truncation — ending turn', { sessionId, agent: agentName });
+      return {
+        content: response.content || '',
+        thinking: response.thinking || null,
+        thinkingSummary: accumulatedThinking.length > 0
+          ? summarizeThinking(accumulatedThinking.join('\n---\n'))
+          : null,
+        usage: totalUsage.total_tokens > 0 ? totalUsage : response.usage,
+        iterations: iter + 1,
+        messages: working,
+        loop: { kind: 'stream-truncated' },
+      };
+    }
 
     if (toolCalls.length === 0) {
       return {
         content: response.content || '',
         thinking: response.thinking || null,
+        thinkingSummary: accumulatedThinking.length > 0
+          ? summarizeThinking(accumulatedThinking.join('\n---\n'))
+          : null,
         usage: totalUsage.total_tokens > 0 ? totalUsage : response.usage,
         iterations: iter + 1,
         messages: working,
@@ -153,6 +194,9 @@ export async function agenticLoop({
         return {
           content: response.content || '',
           thinking: response.thinking || null,
+          thinkingSummary: accumulatedThinking.length > 0
+            ? summarizeThinking(accumulatedThinking.join('\n---\n'))
+            : null,
           usage: totalUsage.total_tokens > 0 ? totalUsage : response.usage,
           iterations: iter + 1,
           messages: working,
@@ -171,7 +215,7 @@ export async function agenticLoop({
 
       const resultText = result.ok
         ? formatResult(result.result)
-        : `Error from ${name}: ${result.error}\nConsider an alternate approach or ask the user.`;
+        : buildErrorFeedback(name, result.error);
 
       emit({ type: 'tool_call_result', id: call.id, ok: result.ok, result: result.ok ? result.result : { error: result.error }, duration: durationMs });
 
@@ -187,6 +231,9 @@ export async function agenticLoop({
   return {
     content: 'Max iterations reached without producing a final response.',
     thinking: null,
+    thinkingSummary: accumulatedThinking.length > 0
+      ? summarizeThinking(accumulatedThinking.join('\n---\n'))
+      : null,
     usage: null,
     iterations: maxIterations,
     messages: working,
@@ -210,6 +257,14 @@ function formatResult(result) {
   if (result == null) return 'null';
   if (typeof result === 'string') return result;
   return JSON.stringify(result, null, 2).slice(0, 32000);
+}
+
+function buildErrorFeedback(toolName, error) {
+  const msg = `Error from ${toolName}: ${error}`;
+  if (toolName === 'edit_file' && /not found|oldText/i.test(error || '')) {
+    return msg + '\nYour oldText did not match the file contents. You MUST call read_file on this file to see the actual content before retrying. Do NOT guess — re-read first.';
+  }
+  return msg + '\nConsider an alternate approach or ask the user.';
 }
 
 function detectExactLoop(callHistory) {

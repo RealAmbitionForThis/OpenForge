@@ -21,14 +21,7 @@ prompt: |
   - Keep if surfaced by 2+ agents.
   </checklist>
 
-  <rules>
-  1. Group findings that reference the SAME location (file:line range overlap).
-  2. If multiple agents found the same issue: keep the most detailed version, merge evidence.
-  3. If findings contradict (advocate says fine, critic says broken): keep both with `disputed: true`.
-  4. Severity escalates: if any agent rated it critical, it stays critical.
-  5. Add an `agreedBy` array listing which agents found each merged item.
-  6. Drop trivial nits unless multiple agents flagged them.
-  </rules>
+
 
   <context>
   {{context}}
@@ -38,26 +31,7 @@ prompt: |
   {{task}}
   </task>
 
-  <output>
-  Reply with ONLY valid JSON. Start with { end with }.
-  {
-    "findings": [
-      {
-        "id": "MERGED-N",
-        "severity": "critical|important|minor|nit",
-        "category": "string",
-        "location": "file:line",
-        "title": "string",
-        "description": "string",
-        "evidence": "string",
-        "fix": "string",
-        "agreedBy": ["agent-name", ...],
-        "disputed": false
-      }
-    ],
-    "summary": "string"
-  }
-  </output>
+
 
 temperature: 0.3
 top_p: 0.8
