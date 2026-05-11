@@ -6,11 +6,11 @@ import { useStore } from '../../lib/store.js';
 
 const MODES = [
   { id: 'chat', label: 'Chat', phases: ['chat'] },
-  { id: 'build', label: 'Build', phases: ['understand', 'plan', 'execute', 'report'] },
+  { id: 'build', label: 'Build', phases: ['understand', 'plan', 'execute', 'report', 'cleanup'] },
   { id: 'plan', label: 'Plan', phases: ['understand', 'plan', 'report'] },
   { id: 'review', label: 'Review', phases: ['understand', 'review', 'report'] },
   { id: 'audit', label: 'Audit', phases: ['understand', 'review', 'report'] },
-  { id: 'goal', label: 'Goal', phases: ['understand', 'plan', 'council', 'execute', 'report'] },
+  { id: 'goal', label: 'Goal', phases: ['understand', 'plan', 'council', 'execute', 'report', 'cleanup'] },
 ];
 
 const PHASE_ICONS = {
@@ -21,6 +21,7 @@ const PHASE_ICONS = {
   execute: { label: 'Code', color: '#22c55e' },
   review: { label: 'Review', color: '#f59e0b' },
   report: { label: 'Report', color: '#6366f1' },
+  cleanup: { label: 'Cleanup', color: '#14b8a6' },
 };
 
 export function Sidebar() {
@@ -34,8 +35,6 @@ export function Sidebar() {
   const activeMode = MODES.find((m) => m.id === mode) || MODES[0];
   const activePhase = (currentPhase || '').split(':')[0];
 
-  // POST /api/sessions creates a fresh session on disk; we hydrate the store
-  // and route to /chat so the user sees an empty input ready to go.
   async function newChat() {
     try {
       const res = await fetch('/api/sessions', { method: 'POST' });

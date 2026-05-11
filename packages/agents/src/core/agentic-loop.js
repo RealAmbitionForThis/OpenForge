@@ -41,6 +41,8 @@ export async function agenticLoop({
   const callHistory = [];
   const totalUsage = { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 };
   const accumulatedThinking = [];
+  let consecutiveFailures = 0;
+  const CONSECUTIVE_FAILURE_LIMIT = 3;
   // Messages before this index are from prior turns — strip thinking from
   // those. Messages at or after this index are part of the current tool-call
   // chain and must keep their thoughts intact.
@@ -218,6 +220,25 @@ export async function agenticLoop({
         : buildErrorFeedback(name, result.error);
 
       emit({ type: 'tool_call_result', id: call.id, ok: result.ok, result: result.ok ? result.result : { error: result.error }, duration: durationMs });
+
+      // Track consecutive failures. After 3 in a row, inject a step-back
+      // message forcing the model to re-read files and rethink its approach.
+      if (result.ok) {
+        consecutiveFailures = 0;
+      } else {
+        consecutiveFailures++;
+        if (consecutiveFailures >= CONSECUTIVE_FAILURE_LIMIT) {
+          const stepBack = [
+            `STOP. You have failed ${CONSECUTIVE_FAILURE_LIMIT} tool calls in a row.`,
+            'Take a step back. Re-read the relevant files with read_file to see their actual contents.',
+            'Do NOT retry the same approach. Rethink what you are trying to do and try a different strategy.',
+          ].join(' ');
+          working.push({ role: 'tool', tool_call_id: call.id, content: `${resultText}\n\n⚠️ ${stepBack}` });
+          consecutiveFailures = 0;
+          emit({ type: 'warning', subtype: 'consecutive_failures', count: CONSECUTIVE_FAILURE_LIMIT, agent: agentName });
+          continue;
+        }
+      }
 
       working.push({
         role: 'tool',

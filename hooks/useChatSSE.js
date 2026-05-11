@@ -7,6 +7,7 @@ import { handleSSEEventWithSeq } from '../lib/sse-handler.js';
 
 export function useChatSSE() {
   const sessionId = useStore((s) => s.sessionId);
+  const sessionTitle = useStore((s) => s.sessionTitle);
   const mode = useStore((s) => s.mode);
   const codingMode = useStore((s) => s.codingMode);
   const modeOverriddenBy = useStore((s) => s.modeOverriddenBy);
@@ -32,28 +33,31 @@ export function useChatSSE() {
     lastSeqRef.current = 0;
 
     addMessage({ role: 'user', content });
+    if (!sessionTitle) useStore.setState({ sessionTitle: content.slice(0, 80) });
+    if (mode === 'chat') addMessage({ role: 'assistant', content: '' });
 
     try {
       setConnectionLost?.(false);
       setPipelineStatus('running');
 
-      const body = { message: content, sessionId, mode };
+      let activeSessionId = sessionId;
+      const body = { message: content, sessionId: activeSessionId, mode };
       if (modeOverriddenBy === 'user') body.codingMode = codingMode;
       if (bypassApprovals) body.autoMode = true;
 
-      const finalSeq = await startAndStream({
+      const doStream = (sid) => startAndStream({
         ...body,
+        sessionId: sid,
         signal: controller.signal,
         onEvent: handleSSEEventWithSeq,
         lastSeq: lastSeqRef.current,
         onDead: () => {
           setConnectionLost?.(true);
-          // Auto-reconnect after 2s — pipeline keeps running server-side
           setTimeout(() => {
             if (!controller.signal.aborted) {
               setConnectionLost?.(false);
               connectStream({
-                sessionId,
+                sessionId: sid,
                 onEvent: handleSSEEventWithSeq,
                 signal: controller.signal,
                 lastSeq: lastSeqRef.current,
@@ -64,6 +68,21 @@ export function useChatSSE() {
           }, 2000);
         },
       });
+
+      let finalSeq;
+      try {
+        finalSeq = await doStream(activeSessionId);
+      } catch (err) {
+        if (/session.*not found|HTTP 404/i.test(err.message)) {
+          const created = await fetch('/api/sessions', { method: 'POST' }).then((r) => r.json());
+          useStore.getState().setSession(created);
+          activeSessionId = created.id;
+          finalSeq = await doStream(activeSessionId);
+        } else {
+          throw err;
+        }
+      }
+
       lastSeqRef.current = finalSeq;
       setPipelineStatus('complete');
     } catch (err) {
@@ -77,7 +96,7 @@ export function useChatSSE() {
       resetStreamingState();
       abortRef.current = null;
     }
-  }, [sessionId, mode, codingMode, modeOverriddenBy, bypassApprovals, addMessage, finishStreaming, resetStreamingState, setConnectionLost, setPipelineStatus]);
+  }, [sessionId, mode, codingMode, modeOverriddenBy, bypassApprovals, addMessage, finishStreaming, resetStreamingState, setConnectionLost, setPipelineStatus, sessionTitle]);
 
   const resumeSession = useCallback(async () => {
     if (!sessionId) return;

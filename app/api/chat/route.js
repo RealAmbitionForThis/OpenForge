@@ -19,10 +19,10 @@ export async function POST(request) {
   if (!session) return Response.json({ error: 'session not found' }, { status: 404 });
 
   const modeChanged = mode !== session.mode;
-  if (modeChanged) {
-    session.mode = mode;
-    saveSession(session);
-  }
+  const needsTitle = !session.title && message;
+  if (needsTitle) session.title = message.slice(0, 80);
+  if (modeChanged) session.mode = mode;
+  if (modeChanged || needsTitle) saveSession(session);
 
   const runner = getRunner();
 
@@ -57,6 +57,7 @@ export async function POST(request) {
     return Response.json(result);
   } catch (err) {
     log.error('failed to start pipeline', { error: err.message, sessionId });
-    return Response.json({ error: err.message }, { status: 500 });
+    const status = /session.*not found/i.test(err.message) ? 404 : 500;
+    return Response.json({ error: err.message }, { status });
   }
 }

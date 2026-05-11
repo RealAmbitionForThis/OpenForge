@@ -1,18 +1,21 @@
 import { Agent } from './agent.js';
+import { getClient } from './llm.js';
+import { agenticLoop } from './agentic-loop.js';
+import { mechanicalCompact } from './compact-messages.js';
 import { createLogger } from './log.js';
 import { checkConsensus, extractPosition, nextRoundSpeakers } from './consensus.js';
+import { extractJSON, getSchema } from './validator.js';
 import { MonitoredOperation, getRegistry } from './monitor.js';
-import { defaultConfig } from '../../../../lib/config/defaults.js';
 
 const log = createLogger('council');
 const noop = () => {};
 
 const NON_VOTING_ROLES = new Set(['nitpicker', 'moderator']);
 
-// Hard safety cap. The debate keeps running until convergence or this many
-// rounds — there is no fixed "3 rounds and vote" anymore.
 const HARD_CAP_ROUNDS = 20;
 const DEFAULT_STALE_THRESHOLD = 2;
+const DEFAULT_TIMEOUT = 28800000;
+const DEFAULT_STALL_MS = 600000;
 
 function defaultLoadAgent(config, projectRoot) {
   return (name) => new Agent(name, config?.llm || config || {}, { projectRoot });
@@ -24,7 +27,6 @@ function deriveVote(parsed, fallback = 'approve') {
     const v = parsed.vote.toLowerCase();
     if (['approve', 'approve_with_changes', 'reject', 'abstain'].includes(v)) return v;
   }
-  // Map debate position → vote.
   if (parsed && typeof parsed.position === 'string') {
     if (parsed.position === 'for') return 'approve_with_changes';
     if (parsed.position === 'against') return 'reject';
@@ -42,9 +44,6 @@ function safeLower(name) {
   return String(name || '').toLowerCase();
 }
 
-// Pretty-print an agent's parsed result for the round-by-round transcript.
-// Findings → bulleted markdown; falls back to raw content. Keeps statements
-// readable even when agents return structured JSON.
 function formatStatement(parsed, fallback) {
   if (!parsed) return fallback || '';
   if (typeof parsed === 'string') return parsed;
@@ -78,6 +77,8 @@ export class Council {
     mode = 'interactive',
     loadAgent,
     emit,
+    tools = null,
+    executeTool = null,
   }) {
     if (!Array.isArray(agents) || agents.length < 2) {
       throw new Error('Council requires an array of at least 2 agent names');
@@ -90,12 +91,13 @@ export class Council {
     this.config = config || {};
     this.projectRoot = projectRoot;
     this.sessionId = sessionId;
-    // Hard safety cap. Allow caller override but never above HARD_CAP_ROUNDS.
     this.maxRounds = Math.max(1, Math.min(HARD_CAP_ROUNDS, maxRounds || HARD_CAP_ROUNDS));
     this.staleThreshold = Math.max(1, staleThreshold ?? config?.council?.stale_threshold ?? DEFAULT_STALE_THRESHOLD);
     this.mode = mode;
     this.loadAgent = loadAgent || defaultLoadAgent(config, projectRoot);
     this.emit = typeof emit === 'function' ? emit : noop;
+    this.tools = tools;
+    this.executeTool = executeTool;
     this.transcript = { rounds: [], nitpicker: null, votes: [], summary: null, convergence: null };
     this.findingsByAgent = {};
     this.lastParsedByAgent = {};
@@ -107,8 +109,8 @@ export class Council {
 
   async run() {
     const op = new MonitoredOperation(`council: ${this.task.slice(0, 50)}`, {
-      timeout: this.config?.council?.timeout || defaultConfig.council.timeout,
-      stallThreshold: this.config?.council?.stall_threshold_ms ?? defaultConfig.council.stall_threshold_ms,
+      timeout: this.config?.council?.timeout || DEFAULT_TIMEOUT,
+      stallThreshold: this.config?.council?.stall_threshold_ms ?? DEFAULT_STALL_MS,
       metadata: { sessionId: this.sessionId, members: this.agentNames },
       onProgress: (detail, elapsed) => {
         this.emit({ type: 'council_progress', round: detail?.round, totalRounds: this.maxRounds, elapsed });
@@ -135,10 +137,6 @@ export class Council {
     const debate = await this._runDebateLoop(allVoters);
     let convergence = debate.convergence;
 
-    // Auto-mode tradeoff resolver: when the council converges on a
-    // genuine_tradeoff (everyone agrees both paths have merit), don't escalate
-    // to user — run a 3-agent follow-up that researches, critiques, and
-    // decides. Interactive mode still escalates so the human can weigh in.
     if (convergence?.reason === 'genuine_tradeoff' && this.mode === 'auto') {
       const resolution = await this._resolveTradeoff(convergence, debate.previousExtracted);
       if (resolution) {
@@ -170,7 +168,7 @@ export class Council {
   }
 
   async _runDebateLoop(allVoters) {
-    let speakers = allVoters; // round 1: everyone speaks
+    let speakers = allVoters;
     let priorSummary = '';
     let previousExtracted = null;
     let staleCount = 0;
@@ -184,7 +182,6 @@ export class Council {
       }
       this.transcript.rounds.push({ round, speakers: [...speakers], results });
 
-      // ALL voters get an extracted position; silent agents reuse last round.
       const currentExtracted = allVoters.map((name) => {
         const parsedNow = results[name] ?? this.lastParsedByAgent[name];
         return { agent: name, position: extractPosition(parsedNow) };
@@ -203,7 +200,6 @@ export class Council {
 
       previousExtracted = currentExtracted;
       priorSummary = await this._summarizeRound(this.transcript.rounds[round - 1]);
-      // Narrowing: dissenters + one majority agent. Empty list (defensive) → reset.
       speakers = nextRoundSpeakers(currentExtracted);
       if (speakers.length === 0) speakers = allVoters;
     }
@@ -223,9 +219,6 @@ export class Council {
     });
   }
 
-  // Count consecutive rounds with unchanged positions AND no genuinely new
-  // evidence. Length-only check would false-trigger when agents legitimately
-  // add one new evidence item per round.
   _updateStaleCount(currentExtracted, previousExtracted, staleCount) {
     if (!previousExtracted) return 0;
     const noNew = currentExtracted.every((o, i) => {
@@ -271,38 +264,97 @@ export class Council {
     this.emit({ type: 'council_speaker', agent: name, round });
     const agent = this.loadAgent(name);
     const ctx = this._buildContext(name, priorSummary);
-    const result = await agent.run({
-      context: ctx,
-      task: this.task,
-      sessionId: this.sessionId,
-      stream: true,
-      onToken: (tok, source) => {
-        if (this._monitor) this._monitor.reportProgress({ round, agent: name });
-        this.emit({ type: 'council_token', agent: name, content: tok, source });
-      },
-    });
-    results[name] = result.parsed ?? null;
-    this.lastParsedByAgent[name] = result.parsed;
-    if (result.parsed && Array.isArray(result.parsed.findings)) {
+
+    let parsed;
+    let rawContent = '';
+
+    if (this.tools && this.executeTool) {
+      const client = getClient(this.config);
+      const messages = agent.buildMessages({ context: ctx, task: this.task });
+
+      const loopResult = await agenticLoop({
+        client,
+        agent: { template: agent.template },
+        messages,
+        tools: this.tools,
+        sessionId: this.sessionId,
+        maxIterations: 10,
+        contextBudget: this.config?.agents?.context_budget || 32000,
+        summarizer: async (msgs) => mechanicalCompact(msgs),
+        executeTool: this.executeTool,
+        emit: (event) => {
+          if (event.type === 'token') {
+            if (this._monitor) this._monitor.reportProgress({ round, agent: name });
+            this.emit({ type: 'council_token', agent: name, content: event.content, source: event.source });
+          }
+        },
+      });
+
+      rawContent = loopResult.content || '';
+      parsed = extractJSON(rawContent);
+
+      const schema = getSchema(agent.template?.schema);
+      if (schema && typeof schema.safeParse === 'function') {
+        if (parsed) {
+          const validation = schema.safeParse(parsed);
+          if (validation.success) {
+            parsed = validation.data;
+          } else {
+            const feedback = validation.error.issues.map(i => `${i.path.join('.')}: ${i.message}`).join('; ');
+            const retryResponse = await client.chat([
+              ...messages,
+              { role: 'assistant', content: rawContent },
+              { role: 'user', content: `Schema validation failed: ${feedback}. Reply with ONLY valid JSON matching the schema. No prose.` },
+            ], { agent: { template: agent.template } });
+            const retryParsed = extractJSON(retryResponse?.content);
+            if (retryParsed) {
+              const retry = schema.safeParse(retryParsed);
+              parsed = retry.success ? retry.data : retryParsed;
+            }
+          }
+        } else if (rawContent.trim()) {
+          const retryResponse = await client.chat([
+            ...messages,
+            { role: 'assistant', content: rawContent },
+            { role: 'user', content: 'No JSON found in your response. Reply with ONLY a JSON object matching the schema. Start with { end with }.' },
+          ], { agent: { template: agent.template } });
+          parsed = extractJSON(retryResponse?.content);
+        }
+      }
+    } else {
+      const result = await agent.run({
+        context: ctx,
+        task: this.task,
+        sessionId: this.sessionId,
+        stream: true,
+        onToken: (tok, source) => {
+          if (this._monitor) this._monitor.reportProgress({ round, agent: name });
+          this.emit({ type: 'council_token', agent: name, content: tok, source });
+        },
+      });
+      parsed = result.parsed ?? null;
+      rawContent = result.response?.content || '';
+    }
+
+    results[name] = parsed;
+    this.lastParsedByAgent[name] = parsed;
+    if (parsed && Array.isArray(parsed.findings)) {
       const prior = this.findingsByAgent[name] || [];
       const next = [];
       const seen = new Set(prior.map((f) => f.id));
       for (const f of prior) next.push(f);
-      for (const f of result.parsed.findings) {
+      for (const f of parsed.findings) {
         if (!seen.has(f.id)) { next.push(f); seen.add(f.id); }
       }
       this.findingsByAgent[name] = next;
     }
-    // Per-round, per-agent transcript event so the UI can render the full
-    // round-by-round debate (not just the latest statement). Position is
-    // extracted from the parsed result so the panel can color-code stances.
     this.emit({
       type: 'council_statement',
       round,
       agent: name,
-      position: extractPosition(result.parsed),
-      content: formatStatement(result.parsed, result.response?.content || ''),
-      raw: result.parsed ?? null,
+      position: extractPosition(parsed),
+      content: formatStatement(parsed, rawContent),
+      raw: parsed ?? null,
     });
   }
 
@@ -339,11 +391,6 @@ export class Council {
     }
   }
 
-  // Auto-mode tradeoff resolver: 3-agent follow-up flow that fires when the
-  // council converges on a genuine_tradeoff and the run is unattended.
-  // Researcher gathers external evidence; skeptic argues against both
-  // positions; decider picks a path with a tripwire condition. The decision
-  // joins the transcript so the user can audit it after the fact.
   async _resolveTradeoff(convergence, previousExtracted) {
     this.emit({ type: 'council_tradeoff_start', dispute: convergence.remainingDispute || '' });
 
