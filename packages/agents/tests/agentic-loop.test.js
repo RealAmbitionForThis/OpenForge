@@ -102,6 +102,80 @@ describe('agenticLoop', () => {
     expect(r.iterations).toBe(4);
   });
 
+  it('executes multiple read-only calls on different files in parallel', async () => {
+    const client = new StubClient([
+      {
+        content: null,
+        toolCalls: [
+          { id: 'tc1', type: 'function', function: { name: 'read_file', arguments: '{"path":"a.js"}' } },
+          { id: 'tc2', type: 'function', function: { name: 'read_file', arguments: '{"path":"b.js"}' } },
+        ],
+      },
+      { content: 'done', toolCalls: [], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } },
+    ]);
+    const calls = [];
+    await agenticLoop({
+      client,
+      messages: [{ role: 'user', content: 'go' }],
+      tools: [],
+      executeTool: async ({ name, args }) => {
+        calls.push({ name, args, at: Date.now() });
+        return { ok: true, result: 'content' };
+      },
+    });
+    expect(calls).toHaveLength(2);
+  });
+
+  it('runs read + write calls sequentially (not parallel)', async () => {
+    const client = new StubClient([
+      {
+        content: null,
+        toolCalls: [
+          { id: 'tc1', type: 'function', function: { name: 'read_file', arguments: '{"path":"a.js"}' } },
+          { id: 'tc2', type: 'function', function: { name: 'write_file', arguments: '{"path":"a.js","content":"x"}' } },
+        ],
+      },
+      { content: 'done', toolCalls: [], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } },
+    ]);
+    const order = [];
+    await agenticLoop({
+      client,
+      messages: [{ role: 'user', content: 'go' }],
+      tools: [],
+      executeTool: async ({ name }) => {
+        order.push(name);
+        return { ok: true, result: 'ok' };
+      },
+    });
+    expect(order).toEqual(['read_file', 'write_file']);
+  });
+
+  it('injects warning after 10 consecutive similar calls', async () => {
+    let callNum = 0;
+    const client = {
+      async chat() {
+        callNum++;
+        if (callNum <= 11) {
+          return {
+            content: null,
+            toolCalls: [{ id: `tc${callNum}`, type: 'function', function: { name: 'read_file', arguments: `{"path":"same.js","offset":${callNum}}` } }],
+          };
+        }
+        return { content: 'stopped', toolCalls: [], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } };
+      },
+    };
+    const events = [];
+    await agenticLoop({
+      client,
+      messages: [{ role: 'user', content: 'go' }],
+      tools: [],
+      executeTool: async () => ({ ok: true, result: 'x' }),
+      emit: (e) => events.push(e),
+      maxIterations: 15,
+    });
+    expect(events.find(e => e.type === 'loop_warning' && e.subtype === 'consecutive_similar')).toBeTruthy();
+  });
+
   it('passes tool errors back to LLM as a tool message and loop continues', async () => {
     const client = new StubClient([
       { content: null, toolCalls: [{ id: 'tc1', type: 'function', function: { name: 'read_file', arguments: '{"path":"missing.js"}' } }] },

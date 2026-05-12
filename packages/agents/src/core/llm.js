@@ -109,7 +109,11 @@ function applyThinkingControl(messages, profile, thinking) {
 }
 
 function resolveProfile(config) {
-  const models = config?.models;
+  let models = config?.models;
+  // Callers often pass only config.llm — try the cached full config as fallback.
+  if (!models || typeof models !== 'object') {
+    models = globalThis.__openforgeConfig?.models;
+  }
   if (!models || typeof models !== 'object') return FALLBACK_PROFILE;
   const profiles = models.profiles || {};
   const active = models.active;
@@ -300,17 +304,17 @@ function activeProfileName(config) {
   return config?.models?.active || '__fallback__';
 }
 
-// Cached real client — invalidated when the active profile name changes
-// so swapping models in settings doesn't require a server restart.
 export function getClient(config) {
   if (isTestMode()) return getMockClient();
   const wantedProfile = activeProfileName(config);
+  const profile = resolveProfile(config);
+  const fingerprint = `${wantedProfile}:${profile.gguf}:${profile.max_tokens}:${profile.context_size}`;
   if (
     !globalThis.__openforgeRealClient ||
-    globalThis.__openforgeRealClientProfile !== wantedProfile
+    globalThis.__openforgeRealClientFingerprint !== fingerprint
   ) {
     globalThis.__openforgeRealClient = new RealLLMClient(config);
-    globalThis.__openforgeRealClientProfile = wantedProfile;
+    globalThis.__openforgeRealClientFingerprint = fingerprint;
   }
   return globalThis.__openforgeRealClient;
 }

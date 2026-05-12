@@ -19,7 +19,7 @@ export function MessageList() {
     const el = containerRef.current;
     if (!el) return;
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    userScrolledUp.current = distanceFromBottom > 80;
+    userScrolledUp.current = distanceFromBottom > 100;
   }, []);
 
   useEffect(() => {

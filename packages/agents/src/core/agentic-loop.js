@@ -12,11 +12,22 @@ const MAX_ITERATIONS = 50;
 const LOOP_DETECT_WINDOW = 3;
 const TOOL_FREQUENCY_WINDOW = 7;
 const TOOL_FREQUENCY_LIMIT = 5;
+const SIMILAR_CALL_THRESHOLD = 10;
+const READ_ONLY_TOOLS = new Set(['read_file', 'grep', 'glob', 'list_dir']);
 
 function callKey(name, args) {
   let argStr;
   try { argStr = typeof args === 'string' ? args : JSON.stringify(args); } catch { argStr = String(args); }
   return `${name}:${argStr}`;
+}
+
+function callSignature(name, args) {
+  let parsed;
+  try { parsed = typeof args === 'string' ? JSON.parse(args) : args; } catch { return name; }
+  const primary = parsed?.path || parsed?.file || parsed?.pattern || parsed?.command;
+  if (typeof primary === 'string') return `${name}:${primary}`;
+  const firstStr = Object.values(parsed || {}).find((v) => typeof v === 'string');
+  return firstStr ? `${name}:${firstStr}` : name;
 }
 
 export async function agenticLoop({
@@ -43,6 +54,7 @@ export async function agenticLoop({
   const accumulatedThinking = [];
   let consecutiveFailures = 0;
   const CONSECUTIVE_FAILURE_LIMIT = 3;
+  let consecutiveSimilar = { signature: null, count: 0 };
   // Messages before this index are from prior turns — strip thinking from
   // those. Messages at or after this index are part of the current tool-call
   // chain and must keep their thoughts intact.
@@ -184,6 +196,37 @@ export async function agenticLoop({
     };
     working.push(assistantMsg);
 
+    if (toolCalls.length > 1) {
+      const allReadOnly = toolCalls.every(tc => READ_ONLY_TOOLS.has(tc.function?.name));
+      const targets = new Set(toolCalls.map(tc => {
+        try { return JSON.parse(tc.function?.arguments || '{}').path || ''; }
+        catch { return ''; }
+      }));
+      const allDifferentTargets = targets.size === toolCalls.length;
+
+      if (allReadOnly && allDifferentTargets) {
+        const results = await Promise.all(toolCalls.map(async (call) => {
+          const name = call.function?.name;
+          const argStr = call.function?.arguments ?? '{}';
+          emit({ type: 'tool_call_start', id: call.id, name, args: tryParse(argStr) });
+          const startedAt = Date.now();
+          const result = await executeTool({ name, args: argStr, sessionId });
+          const durationMs = Date.now() - startedAt;
+          return { call, name, argStr, result, durationMs };
+        }));
+        for (const { call, name, argStr, result, durationMs } of results) {
+          const key = callKey(name, argStr);
+          callHistory.push({ name, key, iter });
+          const resultText = result.ok ? formatResult(result.result) : buildErrorFeedback(name, result.error);
+          emit({ type: 'tool_call_result', id: call.id, ok: result.ok, result: result.ok ? result.result : { error: result.error }, duration: durationMs });
+          if (result.ok) consecutiveFailures = 0;
+          else consecutiveFailures++;
+          working.push({ role: 'tool', tool_call_id: call.id, content: resultText });
+        }
+        continue;
+      }
+    }
+
     for (const call of toolCalls) {
       const name = call.function?.name;
       const argStr = call.function?.arguments ?? '{}';
@@ -238,6 +281,18 @@ export async function agenticLoop({
           emit({ type: 'warning', subtype: 'consecutive_failures', count: CONSECUTIVE_FAILURE_LIMIT, agent: agentName });
           continue;
         }
+      }
+
+      const sig = callSignature(name, argStr);
+      if (sig === consecutiveSimilar.signature) consecutiveSimilar.count++;
+      else consecutiveSimilar = { signature: sig, count: 1 };
+
+      if (consecutiveSimilar.count >= SIMILAR_CALL_THRESHOLD) {
+        working.push({ role: 'tool', tool_call_id: call.id, content: resultText });
+        working.push({ role: 'user', content: `[system] WARNING: ${SIMILAR_CALL_THRESHOLD} consecutive calls to ${name} targeting the same resource. You appear stuck. STOP and try a completely different approach.` });
+        emit({ type: 'loop_warning', subtype: 'consecutive_similar', tool: name, count: consecutiveSimilar.count });
+        consecutiveSimilar.count = 0;
+        continue;
       }
 
       working.push({

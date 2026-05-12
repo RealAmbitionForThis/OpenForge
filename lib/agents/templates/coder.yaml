@@ -59,6 +59,16 @@ prompt: |
 
   {{step_action_rules}}
 
+  <project_state_rules>
+  When a <project_state> block is present in your context:
+  - It contains the structural map of files relevant to your current step.
+  - Use it to know what functions/exports exist before reading a file.
+  - Use read_file with offset and lines to read specific functions instead of whole files.
+  - The changelog shows what previous steps changed — don't recreate things that already exist.
+  - Check who imports a file you're modifying — your changes must not break callers.
+  - You should STILL read_file before editing, but you can skip read_file when you only need the API surface.
+  </project_state_rules>
+
   <rules>
   1. ALWAYS read a file before editing it.
   2. ALWAYS search for existing similar logic before writing new code.

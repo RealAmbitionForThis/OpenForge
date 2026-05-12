@@ -40,4 +40,34 @@ describe('readFile', () => {
     const out = readFile({ path: 'huge.js', projectRoot: root });
     expect(out).toMatch(/TRUNCATED/);
   });
+
+  it('reads from offset with correct line numbers', () => {
+    const content = Array.from({ length: 20 }, (_, i) => `line${i + 1}`).join('\n');
+    writeFileSync(path.join(root, 'b.js'), content);
+    const out = readFile({ path: 'b.js', projectRoot: root, offset: 5, lines: 3 });
+    expect(out).toMatch(/\s+5 \| line5/);
+    expect(out).toMatch(/\s+6 \| line6/);
+    expect(out).toMatch(/\s+7 \| line7/);
+    expect(out).not.toMatch(/\s+4 \|/);
+    expect(out).not.toMatch(/\s+8 \|/);
+    expect(out).toMatch(/Lines 5-7 of 20/);
+  });
+
+  it('reads from offset to end when lines not specified', () => {
+    const content = Array.from({ length: 10 }, (_, i) => `line${i + 1}`).join('\n');
+    writeFileSync(path.join(root, 'c.js'), content);
+    const out = readFile({ path: 'c.js', projectRoot: root, offset: 8 });
+    expect(out).toMatch(/\s+8 \| line8/);
+    expect(out).toMatch(/\s+10 \| line10/);
+    expect(out).toMatch(/Lines 8-10 of 10/);
+  });
+
+  it('returns whole file when no offset/lines specified (backward compat)', () => {
+    writeFileSync(path.join(root, 'd.js'), 'a\nb\nc\n');
+    const out = readFile({ path: 'd.js', projectRoot: root });
+    expect(out).toMatch(/\s+1 \| a/);
+    expect(out).toMatch(/\s+3 \| c/);
+    expect(out).not.toMatch(/Lines/);
+    expect(out).not.toMatch(/TRUNCATED/);
+  });
 });

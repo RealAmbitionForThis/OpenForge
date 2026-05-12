@@ -23,6 +23,8 @@ prompt: |
   - If it talks about bugs, crashes, exceptions, error paths — errors.
 
   Tasks usually overlap. "Refactor the auth middleware for performance" hits refactor + security + performance. "Fix the bug where the cart total is wrong" hits errors + state. Pick ALL that apply, but at most 3.
+
+  Look at the <affected_file_structure> block if present. File paths and exports are strong signals: auth/jail/token exports → security, cache/pool/queue → performance, migration/schema → database.
   </how_to_decide>
 
   <context>

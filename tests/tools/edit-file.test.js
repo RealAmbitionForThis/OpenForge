@@ -40,4 +40,25 @@ describe('editFile', () => {
   it('rejects path escape', () => {
     expect(() => editFile({ path: '../bad.js', oldText: 'x', newText: 'y', projectRoot: root })).toThrow();
   });
+
+  it('shows closest match hint when oldText not found', () => {
+    writeFileSync(path.join(root, 'a.js'), 'function hello() {\n  return "world";\n}\n');
+    try {
+      editFile({ path: 'a.js', oldText: 'function hello() {\n  return "earth";\n}', newText: 'x', projectRoot: root });
+      expect.unreachable();
+    } catch (err) {
+      expect(err.message).toMatch(/Closest match at line 1/);
+      expect(err.message).toMatch(/function hello/);
+    }
+  });
+
+  it('shows no-similar-text hint when nothing matches', () => {
+    writeFileSync(path.join(root, 'a.js'), 'foo\nbar\nbaz\n');
+    try {
+      editFile({ path: 'a.js', oldText: 'completely_unrelated_text_xyz', newText: 'x', projectRoot: root });
+      expect.unreachable();
+    } catch (err) {
+      expect(err.message).toMatch(/No similar text found/);
+    }
+  });
 });

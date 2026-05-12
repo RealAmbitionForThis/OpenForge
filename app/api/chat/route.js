@@ -8,6 +8,17 @@ export const runtime = 'nodejs';
 
 const log = createLogger('api/chat');
 
+function generateSessionTitle(message) {
+  let title = message
+    .replace(/^(please |can you |could you |help me |i want to |i need to )/i, '')
+    .replace(/\n.*/s, '')
+    .trim();
+  if (title.length > 60) {
+    title = title.slice(0, 57).replace(/\s+\S*$/, '') + '...';
+  }
+  return title || 'Untitled session';
+}
+
 export async function POST(request) {
   let body;
   try { body = await request.json(); } catch { body = {}; }
@@ -20,7 +31,7 @@ export async function POST(request) {
 
   const modeChanged = mode !== session.mode;
   const needsTitle = !session.title && message;
-  if (needsTitle) session.title = message.slice(0, 80);
+  if (needsTitle) session.title = generateSessionTitle(message);
   if (modeChanged) session.mode = mode;
   if (modeChanged || needsTitle) saveSession(session);
 

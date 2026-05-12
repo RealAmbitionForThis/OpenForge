@@ -62,6 +62,15 @@ export const verdictSchema = z.object({
 
 // LLMs commonly emit `null` instead of omitting an optional field. Accept both
 // for the fields most likely to be missing on minimal projects.
+const fileEntrySchema = z.object({
+  exports: z.array(z.object({ name: z.string(), line: z.number().optional() })).default([]),
+  imports: z.array(z.object({ from: z.string(), names: z.array(z.string()).default([]) })).default([]),
+  functions: z.array(z.object({ name: z.string(), line: z.number().optional(), endLine: z.number().optional() })).default([]),
+  classes: z.array(z.object({ name: z.string(), line: z.number().optional() })).default([]),
+  constants: z.array(z.object({ name: z.string(), line: z.number().optional() })).default([]),
+  totalLines: z.number().nullish(),
+});
+
 export const systemMapSchema = z.object({
   language: z.string(),
   framework: z.string().nullish(),
@@ -76,7 +85,10 @@ export const systemMapSchema = z.object({
   ),
   totalFiles: z.number().nullish(),
   totalLines: z.number().nullish(),
+  fileMap: z.record(z.string(), fileEntrySchema).optional().default({}),
 });
+
+export { fileEntrySchema };
 
 export const summarySchema = z.object({
   phase: z.string(),

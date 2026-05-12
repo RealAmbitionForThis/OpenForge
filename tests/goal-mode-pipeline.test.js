@@ -9,13 +9,13 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 describe('goal mode pipeline', () => {
-  it('runs understand -> plan -> council -> execute -> report (council reviews plan before files are written)', () => {
+  it('runs understand -> plan -> council -> execute -> report -> cleanup (council reviews plan before files are written)', () => {
     const src = readFileSync(path.resolve('lib/pipeline/phases.js'), 'utf-8');
     const goalBlock = src.match(/case 'goal':[\s\S]*?\];/);
     expect(goalBlock, 'goal mode case must exist in pickPhases').toBeTruthy();
-    const phases = [...goalBlock[0].matchAll(/name:\s*'([a-z]+)'/g)].map((m) => m[1]);
-    expect(phases).toEqual(['understand', 'plan', 'council', 'execute', 'report']);
+    const phases = [...goalBlock[0].matchAll(/name:\s*'([a-z-]+)'/g)].map((m) => m[1]);
+    expect(phases).toEqual(['understand', 'plan', 'council', 'execute', 'report', 'cleanup']);
     expect(phases.indexOf('council')).toBeLessThan(phases.indexOf('execute'));
-    expect(phases[phases.length - 1]).toBe('report');
+    expect(phases.indexOf('report')).toBeLessThan(phases.indexOf('cleanup'));
   });
 });

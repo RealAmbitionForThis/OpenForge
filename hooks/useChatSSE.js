@@ -5,6 +5,17 @@ import { useStore } from '../lib/store.js';
 import { startAndStream, connectStream } from '../lib/sse-client.js';
 import { handleSSEEventWithSeq } from '../lib/sse-handler.js';
 
+function notifyIfHidden(body) {
+  if (typeof document === 'undefined') return;
+  if (!document.hidden) return;
+  if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+    new Notification('OpenForge', { body, icon: '/favicon.ico' });
+  }
+  document.title = `✓ OpenForge`;
+  const restore = () => { document.title = 'OpenForge'; document.removeEventListener('visibilitychange', restore); };
+  document.addEventListener('visibilitychange', restore);
+}
+
 export function useChatSSE() {
   const sessionId = useStore((s) => s.sessionId);
   const sessionTitle = useStore((s) => s.sessionTitle);
@@ -85,10 +96,12 @@ export function useChatSSE() {
 
       lastSeqRef.current = finalSeq;
       setPipelineStatus('complete');
+      notifyIfHidden('Pipeline complete');
     } catch (err) {
       if (err.name !== 'AbortError') {
         addMessage({ role: 'system', content: `Chat failed: ${err.message}`, isError: true });
         setPipelineStatus('failed');
+        notifyIfHidden('Pipeline failed');
       }
     } finally {
       setConnectionLost?.(false);
@@ -128,10 +141,12 @@ export function useChatSSE() {
       });
       lastSeqRef.current = finalSeq;
       setPipelineStatus('complete');
+      notifyIfHidden('Pipeline complete');
     } catch (err) {
       if (err.name !== 'AbortError') {
         addMessage({ role: 'system', content: `Resume failed: ${err.message}`, isError: true });
         setPipelineStatus('failed');
+        notifyIfHidden('Pipeline failed');
       }
     } finally {
       setConnectionLost?.(false);

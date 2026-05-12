@@ -22,6 +22,16 @@ export default function OnboardingPage() {
     setBusy(true);
     setError(null);
     try {
+      try {
+        const healthUrl = endpoint.replace(/\/v1\/?$/, '') + '/health';
+        const healthRes = await fetch(healthUrl, { signal: AbortSignal.timeout(5000) });
+        if (!healthRes.ok) throw new Error(`HTTP ${healthRes.status}`);
+      } catch (err) {
+        setError(`Cannot reach llama-server at ${endpoint}. Is it running? (${err.message})`);
+        setBusy(false);
+        return;
+      }
+
       const res = await fetch('/api/init', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

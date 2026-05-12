@@ -12,6 +12,7 @@ prompt: |
   - Are entry points (server.js, index.js, main, app entry) identified by file?
   - Are subsystems grouped by import-graph cohesion rather than arbitrary split?
   - Are uncertain fields omitted rather than filled with guesses?
+  - Does every file in subsystem file lists that appears in fileHeads also have a fileMap entry?
   </checklist>
 
   <project_info>
@@ -32,6 +33,10 @@ prompt: |
   3. Each subsystem MUST have at least one file path.
   4. Identify entry points (server.js, index.js, main module, etc).
   5. If you cannot determine something, omit the field rather than fabricating.
+  6. Populate fileMap entries ONLY for files relevant to the task — files the plan will touch, their direct imports, and their direct importers. Do NOT map every file.
+  7. For each mapped file, extract exports, imports, top-level functions (with line and endLine), classes, and constants from the fileHead content provided.
+  8. Import paths should be the literal string from the import statement.
+  9. If you cannot determine a file's structure, include it with empty arrays.
   </rules>
 
   <output>
@@ -45,7 +50,17 @@ prompt: |
       { "name": "string", "files": ["string", ...], "description": "string?" }
     ],
     "totalFiles": number,
-    "totalLines": number
+    "totalLines": number,
+    "fileMap": {
+      "<relative-path>": {
+        "exports": [{ "name": "string", "line": number }],
+        "imports": [{ "from": "string", "names": ["string"] }],
+        "functions": [{ "name": "string", "line": number, "endLine": number }],
+        "classes": [{ "name": "string", "line": number }],
+        "constants": [{ "name": "string", "line": number }],
+        "totalLines": number
+      }
+    }
   }
   </output>
 

@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { MessageList } from '../../components/chat/MessageList.js';
 import { InputBar } from '../../components/chat/InputBar.js';
 import { PhaseBanner } from '../../components/chat/PhaseBanner.js';
+import { ModelSelector } from '../../components/chat/ModelSelector.js';
 import { ArtifactPanel } from '../../components/artifact/ArtifactPanel.js';
 import { ResumeBanner } from '../../components/chat/ResumeBanner.js';
 import { useStore } from '../../lib/store.js';
@@ -18,6 +19,12 @@ function ChatContent() {
   const setPipelineStatus = useStore((s) => s.setPipelineStatus);
   const reset = useStore((s) => s.reset);
   const searchParams = useSearchParams();
+
+  useEffect(() => {
+    if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+      Notification.requestPermission();
+    }
+  }, []);
 
   useEffect(() => {
     // Case 1: Store already has this session loaded with messages (SPA nav back)
@@ -88,6 +95,7 @@ function ChatContent() {
   return (
     <div style={{ flex: 1, display: 'flex', minHeight: 0, position: 'relative' }}>
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+        <ModelSelector />
         <PhaseBanner />
         <MessageList />
         <ResumeBanner />

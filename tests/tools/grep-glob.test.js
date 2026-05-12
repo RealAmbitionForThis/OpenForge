@@ -27,6 +27,32 @@ describe('grep', () => {
     const r = grep({ pattern: 'secret', projectRoot: root });
     expect(r.matches).toEqual([]);
   });
+
+  it('annotates matches with inFunction when sessionState is provided', () => {
+    const r0 = grep({ pattern: 'console', projectRoot: root });
+    const consoleMatch = r0.matches.find(m => m.text.includes('console'));
+    expect(consoleMatch).toBeTruthy();
+    const filePath = consoleMatch.file;
+
+    const sessionState = {
+      fileMap: {
+        [filePath]: {
+          functions: [{ name: 'myFunc', line: 1, endLine: 2 }],
+        },
+      },
+    };
+    const r = grep({ pattern: 'console', projectRoot: root, sessionState });
+    const match = r.matches.find(m => m.text.includes('console'));
+    expect(match).toBeTruthy();
+    expect(match.inFunction).toBe('myFunc');
+  });
+
+  it('works without sessionState (no inFunction field)', () => {
+    const r = grep({ pattern: 'console', projectRoot: root });
+    const match = r.matches.find(m => m.text.includes('console'));
+    expect(match).toBeTruthy();
+    expect(match.inFunction).toBeUndefined();
+  });
 });
 
 describe('glob', () => {

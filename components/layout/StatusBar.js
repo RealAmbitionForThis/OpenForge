@@ -42,6 +42,8 @@ export function StatusBar() {
   useQueueStatus();
   useMonitor();
   const [now, setNow] = useState(Date.now());
+  const [profiles, setProfiles] = useState({});
+  const [activeModel, setActiveModel] = useState('');
   const runningAgent = useStore((s) => s.runningAgent);
   const queuedCount = useStore((s) => s.queuedCount);
   const completedCount = useStore((s) => s.completedCount);
@@ -53,6 +55,29 @@ export function StatusBar() {
   const monitor = useStore((s) => s.monitor);
   const toggleMonitorPanel = useStore((s) => s.toggleMonitorPanel);
   const cleanup = useStore((s) => s.cleanup);
+  const phaseTokens = useStore((s) => s.phaseTokens);
+
+  useEffect(() => {
+    fetch('/api/config')
+      .then(r => r.json())
+      .then(cfg => {
+        setProfiles(cfg.models?.profiles || {});
+        setActiveModel(cfg.models?.active || '');
+      })
+      .catch(() => {});
+  }, []);
+
+  async function handleModelSwitch(e) {
+    const newModel = e.target.value;
+    setActiveModel(newModel);
+    try {
+      await fetch('/api/config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ models: { active: newModel } }),
+      });
+    } catch {}
+  }
 
   useEffect(() => {
     if (!pipelineStartedAt) return;
@@ -108,8 +133,38 @@ export function StatusBar() {
           )}
         </span>
         {tps && <span style={{ color: '#60a5fa' }}>{tps} t/s</span>}
+        {Object.keys(phaseTokens).length > 0 && (
+          <span style={{ color: '#52525b' }}>
+            {Object.entries(phaseTokens).map(([p, t]) =>
+              `${p}: ${t >= 1000 ? (t / 1000).toFixed(1) + 'K' : t}`
+            ).join(' | ')}
+          </span>
+        )}
         {pipelineStartedAt && <span style={{ color: '#71717a' }}>{formatElapsed(elapsed)}</span>}
       </span>
+      {Object.keys(profiles).length > 0 && (
+        <select
+          value={activeModel}
+          onChange={handleModelSwitch}
+          style={{
+            background: '#18181b',
+            border: '1px solid rgba(255,255,255,0.12)',
+            borderRadius: 4,
+            color: '#e4e4e7',
+            fontSize: 11,
+            fontFamily: 'monospace',
+            padding: '1px 4px',
+            cursor: 'pointer',
+            outline: 'none',
+            maxWidth: 160,
+          }}
+          title="Switch active model"
+        >
+          {Object.entries(profiles).map(([key, p]) => (
+            <option key={key} value={key}>{p.display_name || key}</option>
+          ))}
+        </select>
+      )}
       <ProjectRootPicker />
     </div>
   );
