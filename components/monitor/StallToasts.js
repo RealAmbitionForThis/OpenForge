@@ -18,13 +18,19 @@ export function StallToasts() {
   if (!items?.length) return null;
 
   return (
-    <div style={{ position: 'fixed', bottom: 56, right: 16, display: 'flex', flexDirection: 'column', gap: 6, zIndex: 95 }}>
+    <div style={{
+      position: 'fixed', bottom: 56, right: 'var(--space-4)',
+      display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', zIndex: 95,
+    }}>
       {items.map((n) => (
         <div key={n.id} style={{
-          background: '#451a03', color: '#fde68a', padding: '8px 12px', borderRadius: 6,
-          fontSize: 12, fontFamily: 'monospace', maxWidth: 380,
+          background: '#451a03', color: '#fde68a',
+          padding: 'var(--space-2) var(--space-3)',
+          borderRadius: 'var(--radius-card)',
+          fontSize: 'var(--font-size-name)', fontFamily: 'var(--font-mono)', maxWidth: 380,
           border: '1px solid rgba(245,158,11,0.4)',
-          display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8,
+          display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 'var(--space-2)',
+          animation: 'forge-slide-down 100ms ease-out',
         }}>
           <span>{n.message}</span>
           <button type="button" onClick={() => remove(n.id)} style={{ background: 'transparent', border: 'none', color: '#fde68a', cursor: 'pointer' }}>×</button>

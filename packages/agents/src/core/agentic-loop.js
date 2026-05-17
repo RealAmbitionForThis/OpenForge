@@ -1,19 +1,20 @@
-import { compactMessages, shouldCompact } from './compact-messages.js';
+import { compactMessages, shouldCompact, trimOldToolResults } from './compact-messages.js';
 import { stripThinkingFromHistory, summarizeThinking } from './llm.js';
-import { assertWithinContext } from './context.js';
+import { assertWithinContext, countTokens } from './context.js';
 import { createLogger } from './log.js';
 import { MonitoredOperation, getRegistry } from './monitor.js';
 import { drain as drainSteerMessages } from './steer-queue.js';
 import { defaultConfig } from '../../../../lib/config/defaults.js';
+import { AGENTIC_LOOP } from '../constants/index.js';
 
 const log = createLogger('agentic-loop');
 
-const MAX_ITERATIONS = 50;
-const LOOP_DETECT_WINDOW = 3;
-const TOOL_FREQUENCY_WINDOW = 7;
-const TOOL_FREQUENCY_LIMIT = 5;
-const SIMILAR_CALL_THRESHOLD = 10;
-const READ_ONLY_TOOLS = new Set(['read_file', 'grep', 'glob', 'list_dir']);
+const MAX_ITERATIONS = AGENTIC_LOOP.MAX_ITERATIONS;
+const LOOP_DETECT_WINDOW = AGENTIC_LOOP.LOOP_DETECT_WINDOW;
+const TOOL_FREQUENCY_WINDOW = AGENTIC_LOOP.TOOL_FREQUENCY_WINDOW;
+const TOOL_FREQUENCY_LIMIT = AGENTIC_LOOP.TOOL_FREQUENCY_LIMIT;
+const SIMILAR_CALL_THRESHOLD = AGENTIC_LOOP.SIMILAR_CALL_THRESHOLD;
+const READ_ONLY_TOOLS = new Set(AGENTIC_LOOP.READ_ONLY_TOOLS);
 
 function callKey(name, args) {
   let argStr;
@@ -41,7 +42,6 @@ export async function agenticLoop({
   abortSignal,
   emit = () => {},
   maxIterations = MAX_ITERATIONS,
-  contextBudget = 32000,
   summarizer = null,
 } = {}) {
   if (!client) throw new Error('agenticLoop requires an llm client');
@@ -53,7 +53,7 @@ export async function agenticLoop({
   const totalUsage = { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 };
   const accumulatedThinking = [];
   let consecutiveFailures = 0;
-  const CONSECUTIVE_FAILURE_LIMIT = 3;
+  const CONSECUTIVE_FAILURE_LIMIT = AGENTIC_LOOP.CONSECUTIVE_FAILURE_LIMIT;
   let consecutiveSimilar = { signature: null, count: 0 };
   // Messages before this index are from prior turns — strip thinking from
   // those. Messages at or after this index are part of the current tool-call
@@ -101,23 +101,62 @@ export async function agenticLoop({
       }
     }
 
-    if (shouldCompact(working, contextBudget) && summarizer) {
-      working = await compactMessages(working, contextBudget, summarizer);
+    const contextSize = client.profile.context_size;
+    const maxTokens = client.profile.max_tokens;
+    const inputBudget = (config?.llm?.context_size || 65536) - (config?.llm?.max_tokens || 8192);
+
+    let compacted = false;
+    if (shouldCompact(working, inputBudget) && summarizer) {
+      working = await compactMessages(working, contextSize, maxTokens, summarizer);
+      compacted = true;
     }
 
-    // Strip thinking only from prior-turn messages. Within the current
-    // tool-call chain, thoughts must stay intact to avoid cyclical reasoning.
-    const messagesForCall = turnStartIdx > 0
-      ? [...stripThinkingFromHistory(working.slice(0, turnStartIdx)), ...working.slice(turnStartIdx)]
-      : [...working];
+    // After compaction, turnStartIdx is stale — the array was reorganized.
+    // Skip the split and strip thinking from everything.
+    const messagesForCall = compacted
+      ? [...stripThinkingFromHistory(working)]
+      : (turnStartIdx > 0
+          ? [...stripThinkingFromHistory(working.slice(0, turnStartIdx)), ...working.slice(turnStartIdx)]
+          : [...working]);
 
-    if (config?.llm?.context_size) {
-      assertWithinContext(messagesForCall, config.llm.context_size);
+    const trimmedMessages = trimOldToolResults(messagesForCall, inputBudget);
+    const trimmedCount = messagesForCall.filter((m, i) => m.role === 'tool' && trimmedMessages[i]?.content !== m.content).length;
+
+    if (contextSize) {
+      assertWithinContext(trimmedMessages, contextSize);
     }
 
-    // Inner monitor: wraps each LLM call. Stall fires if no token in 30s
-    // (model stuck), timeout matches the profile. Independent timeout from
-    // the outer loop so a single stuck call doesn't kill the whole agent.
+    {
+      const sysMsg = trimmedMessages.find((m) => m.role === 'system');
+      const userMsgs = trimmedMessages.filter((m) => m.role === 'user');
+      const assistantMsgs = trimmedMessages.filter((m) => m.role === 'assistant');
+      const toolMsgs = trimmedMessages.filter((m) => m.role === 'tool');
+      const toolSchemaTokens = tools ? countTokens(JSON.stringify(tools)) : 0;
+      const totalTokensEstimate = countTokens(trimmedMessages) + toolSchemaTokens;
+      const utilizationPercent = (totalTokensEstimate / inputBudget) * 100;
+
+      emit({
+        type: 'prompt_context',
+        agent: agentName,
+        iteration: iter,
+        breakdown: {
+          systemPromptTokens: countTokens(sysMsg),
+          userTokens: countTokens(userMsgs),
+          assistantTokens: countTokens(assistantMsgs),
+          toolResultTokens: countTokens(toolMsgs),
+          toolSchemaTokens,
+          totalMessages: trimmedMessages.length,
+          totalTokensEstimate,
+        },
+        systemPromptPreview: sysMsg?.content || '',
+        trimmedCount,
+        compacted,
+        contextBudget: contextSize,
+        inputBudget,
+        utilizationPercent,
+      });
+    }
+
     const llmOp = new MonitoredOperation(`llm-call: ${agentName}`, {
       timeout: config?.llm?.timeout || defaultConfig.llm.timeout,
       stallThreshold: config?.agents?.llm_stall_threshold ?? defaultConfig.agents.llm_stall_threshold,
@@ -135,7 +174,7 @@ export async function agenticLoop({
 
     let response;
     try {
-      response = await llmOp.run(async (llmMonitor) => client.chat(messagesForCall, {
+      response = await llmOp.run(async (llmMonitor) => client.chat(trimmedMessages, {
         agent,
         tools,
         stream: true,
@@ -144,6 +183,9 @@ export async function agenticLoop({
         onToken: (tok, source) => {
           llmMonitor.reportProgress({ tokens: true });
           emit({ type: 'token', source, content: tok });
+        },
+        onToolCallStart: ({ id, name }) => {
+          emit({ type: 'tool_call_start', id, name, args: null });
         },
       }));
     } finally {
@@ -163,6 +205,12 @@ export async function agenticLoop({
     if (response.loopTruncated) {
       emit({ type: 'loop_detected', source: 'stream', agent: agentName });
       log.warn('stream loop truncation — ending turn', { sessionId, agent: agentName });
+      const completedIds = new Set((response.toolCalls || []).map((tc) => tc.id));
+      for (const announcedId of response.announcedToolCallIds || []) {
+        if (!completedIds.has(announcedId)) {
+          emit({ type: 'tool_call_result', id: announcedId, ok: false, result: { error: 'truncated' }, duration: 0 });
+        }
+      }
       return {
         content: response.content || '',
         thinking: response.thinking || null,
@@ -196,6 +244,13 @@ export async function agenticLoop({
     };
     working.push(assistantMsg);
 
+    const announcedSet = new Set(response.announcedToolCallIds || []);
+    for (const call of toolCalls) {
+      if (!announcedSet.has(call.id)) {
+        emit({ type: 'tool_call_start', id: call.id, name: call.function?.name, args: null });
+      }
+    }
+
     if (toolCalls.length > 1) {
       const allReadOnly = toolCalls.every(tc => READ_ONLY_TOOLS.has(tc.function?.name));
       const targets = new Set(toolCalls.map(tc => {
@@ -208,7 +263,7 @@ export async function agenticLoop({
         const results = await Promise.all(toolCalls.map(async (call) => {
           const name = call.function?.name;
           const argStr = call.function?.arguments ?? '{}';
-          emit({ type: 'tool_call_start', id: call.id, name, args: tryParse(argStr) });
+          emit({ type: 'tool_call_args', id: call.id, args: tryParse(argStr) });
           const startedAt = Date.now();
           const result = await executeTool({ name, args: argStr, sessionId });
           const durationMs = Date.now() - startedAt;
@@ -253,7 +308,7 @@ export async function agenticLoop({
         emit({ type: 'loop_warning', tool: name, count: TOOL_FREQUENCY_LIMIT });
       }
 
-      emit({ type: 'tool_call_start', id: call.id, name, args: tryParse(argStr) });
+      emit({ type: 'tool_call_args', id: call.id, args: tryParse(argStr) });
       const startedAt = Date.now();
       const result = await executeTool({ name, args: argStr, sessionId });
       const durationMs = Date.now() - startedAt;
@@ -264,8 +319,6 @@ export async function agenticLoop({
 
       emit({ type: 'tool_call_result', id: call.id, ok: result.ok, result: result.ok ? result.result : { error: result.error }, duration: durationMs });
 
-      // Track consecutive failures. After 3 in a row, inject a step-back
-      // message forcing the model to re-read files and rethink its approach.
       if (result.ok) {
         consecutiveFailures = 0;
       } else {
@@ -332,7 +385,7 @@ function tryParse(raw) {
 function formatResult(result) {
   if (result == null) return 'null';
   if (typeof result === 'string') return result;
-  return JSON.stringify(result, null, 2).slice(0, 32000);
+  return JSON.stringify(result, null, 2).slice(0, AGENTIC_LOOP.RESULT_SLICE_LIMIT);
 }
 
 function buildErrorFeedback(toolName, error) {

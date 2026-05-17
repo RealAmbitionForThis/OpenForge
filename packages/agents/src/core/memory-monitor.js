@@ -1,5 +1,6 @@
 import { createLogger } from './log.js';
 import { defaultConfig } from '../../../../lib/config/defaults.js';
+import { MEMORY } from '../constants/index.js';
 
 const log = createLogger('memory-monitor');
 
@@ -7,7 +8,7 @@ const log = createLogger('memory-monitor');
 // unclosed handles. Emit a one-shot warning above thresholdMb; reset when GC
 // pulls heap back below 70% of threshold so we can warn again later.
 export class MemoryMonitor {
-  constructor({ thresholdMb = 1500, intervalMs = defaultConfig.monitoring.memory_check_interval, onWarning } = {}) {
+  constructor({ thresholdMb = MEMORY.THRESHOLD_MB, intervalMs = defaultConfig.monitoring.memory_check_interval, onWarning } = {}) {
     this.thresholdBytes = thresholdMb * 1024 * 1024;
     this.intervalMs = intervalMs;
     this.onWarning = onWarning || null;
@@ -35,12 +36,13 @@ export class MemoryMonitor {
       this.warned = true;
       const payload = this._payload(usage, 'high');
       if (this.onWarning) {
-        try { this.onWarning(payload); } catch {}
+        try { this.onWarning(payload); }
+        catch (e) { log.warn('onWarning callback threw', { err: e.message }); }
       }
       this._emit(payload);
       return payload;
     }
-    if (usage.heapUsed < this.thresholdBytes * 0.7 && this.warned) {
+    if (usage.heapUsed < this.thresholdBytes * MEMORY.RECOVERY_FACTOR && this.warned) {
       this.warned = false;
       const payload = this._payload(usage, 'recovered');
       this._emit(payload);

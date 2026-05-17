@@ -1,5 +1,6 @@
 import { createLogger } from './log.js';
 import { defaultConfig } from '../../../../lib/config/defaults.js';
+import { MONITOR } from '../constants/index.js';
 
 const log = createLogger('monitor');
 
@@ -71,7 +72,8 @@ export class MonitoredOperation {
     this.lastProgressAt = Date.now();
     this.lastDetail = detail || null;
     if (this.onProgress) {
-      try { this.onProgress(detail, this.elapsed(), this); } catch {}
+      try { this.onProgress(detail, this.elapsed(), this); }
+      catch (e) { log.warn('onProgress callback threw', { op: this.name, err: e.message }); }
     }
   }
 
@@ -107,7 +109,8 @@ export class MonitoredOperation {
         name: this.name, timeout: this.timeout, elapsed: this.elapsed(),
       });
       if (this.onTimeout) {
-        try { this.onTimeout(this); } catch {}
+        try { this.onTimeout(this); }
+        catch (e) { log.warn('onTimeout callback threw', { op: this.name, err: e.message }); }
       }
     }, this.timeout);
     if (typeof t.unref === 'function') t.unref();
@@ -122,7 +125,8 @@ export class MonitoredOperation {
     return setInterval(() => {
       const sinceLastProgress = Date.now() - this.lastProgressAt;
       if (sinceLastProgress > this.stallThreshold && this.onStall) {
-        try { this.onStall(sinceLastProgress, this); } catch {}
+        try { this.onStall(sinceLastProgress, this); }
+        catch (e) { log.warn('onStall callback threw', { op: this.name, err: e.message }); }
       }
     }, interval);
   }
@@ -132,13 +136,16 @@ export class MonitoredOperation {
       try {
         const result = await this.pollFn(this);
         if (result) this.reportProgress(result);
-      } catch {}
+      } catch (e) {
+        log.warn('pollFn threw', { op: this.name, err: e.message });
+      }
     }, this.pollInterval);
   }
 
   _killChildren() {
     for (const proc of this.childProcesses) {
       if (!proc || proc.killed) continue;
+      // Process may already be dead — silent catch is intentional.
       try { proc.kill('SIGTERM'); } catch {}
       const t = setTimeout(() => {
         if (!proc.killed) {
@@ -175,7 +182,7 @@ export class OperationRegistry {
   constructor() {
     this.operations = new Map();
     this.history = [];
-    this.maxHistory = 200;
+    this.maxHistory = MONITOR.MAX_HISTORY;
     this.listeners = new Set();
     this._counter = 0;
   }

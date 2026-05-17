@@ -5,12 +5,15 @@ import { useStore } from '../../lib/store.js';
 import { useQueueStatus } from '../../hooks/useQueueStatus.js';
 import { useMonitor } from '../../hooks/useMonitor.js';
 import { ProjectRootPicker } from './ProjectRootPicker.js';
+import { getTokenRate } from '../../lib/util/token-rate.js';
+
+const TICK_MS = 250;
 
 function memoryColor(used, threshold) {
-  if (!threshold) return '#a1a1aa';
+  if (!threshold) return 'var(--text-section)';
   if (used > threshold) return '#ef4444';
   if (used > threshold * 0.7) return '#f59e0b';
-  return '#a1a1aa';
+  return 'var(--text-section)';
 }
 
 function longestOp(ops) {
@@ -38,24 +41,37 @@ function formatElapsed(ms) {
   return `${h}h ${m % 60}m`;
 }
 
+function formatCompactTokens(n) {
+  if (n == null) return '0';
+  if (n < 1000) return String(n);
+  if (n < 1_000_000) return `${(n / 1000).toFixed(1)}K`;
+  return `${(n / 1_000_000).toFixed(2)}M`;
+}
+
 export function StatusBar() {
   useQueueStatus();
   useMonitor();
   const [now, setNow] = useState(Date.now());
   const [profiles, setProfiles] = useState({});
   const [activeModel, setActiveModel] = useState('');
+  const [liveRate, setLiveRate] = useState(0);
+
   const runningAgent = useStore((s) => s.runningAgent);
   const queuedCount = useStore((s) => s.queuedCount);
   const completedCount = useStore((s) => s.completedCount);
   const failedCount = useStore((s) => s.failedCount);
   const totalTokens = useStore((s) => s.totalTokens);
-  const promptTokens = useStore((s) => s.promptTokens);
-  const completionTokens = useStore((s) => s.completionTokens);
   const pipelineStartedAt = useStore((s) => s.pipelineStartedAt);
   const monitor = useStore((s) => s.monitor);
   const toggleMonitorPanel = useStore((s) => s.toggleMonitorPanel);
   const cleanup = useStore((s) => s.cleanup);
-  const phaseTokens = useStore((s) => s.phaseTokens);
+  const currentPhase = useStore((s) => s.currentPhase);
+  const executeStepIndex = useStore((s) => s.executeStepIndex);
+  const executeStepTotal = useStore((s) => s.executeStepTotal);
+  const planSteps = useStore((s) => s.planSteps);
+  const criticCycle = useStore((s) => s.criticCycle);
+  const lastCompletedTokRate = useStore((s) => s.lastCompletedTokRate);
+  const currentAgentStartedAt = useStore((s) => s.currentAgentStartedAt);
 
   useEffect(() => {
     fetch('/api/config')
@@ -80,10 +96,17 @@ export function StatusBar() {
   }
 
   useEffect(() => {
-    if (!pipelineStartedAt) return;
-    const id = setInterval(() => setNow(Date.now()), 1000);
+    if (!pipelineStartedAt && !runningAgent) return undefined;
+    const id = setInterval(() => {
+      setNow(Date.now());
+      if (runningAgent) {
+        setLiveRate(getTokenRate().getRate());
+      } else {
+        setLiveRate(0);
+      }
+    }, TICK_MS);
     return () => clearInterval(id);
-  }, [pipelineStartedAt]);
+  }, [pipelineStartedAt, runningAgent]);
 
   const memUsed = monitor?.memory?.heapUsed;
   const memThreshold = monitor?.memory?.thresholdMb;
@@ -91,18 +114,38 @@ export function StatusBar() {
   const top = longestOp(ops);
 
   const elapsed = pipelineStartedAt ? now - pipelineStartedAt : 0;
-  const elapsedSec = elapsed / 1000;
-  const tps = elapsedSec > 1 && totalTokens > 0 ? (totalTokens / elapsedSec).toFixed(1) : null;
+  const callElapsed = currentAgentStartedAt ? now - currentAgentStartedAt : 0;
+
+  const phaseRoot = (currentPhase || '').split(':')[0];
+  const inExecute = phaseRoot === 'execute' && executeStepTotal > 0;
+  const stepLabel = planSteps?.[executeStepIndex]?.description || '';
+  const progressPct = inExecute ? Math.min(100, (executeStepIndex / Math.max(1, executeStepTotal)) * 100) : 0;
+
+  const displayRate = runningAgent ? liveRate : lastCompletedTokRate;
+  const rateLabel = runningAgent ? 'tok/s' : 'tok/s avg';
 
   return (
-    <div style={{ height: 28, borderTop: '1px solid rgba(255,255,255,0.08)', background: '#0a0a0f', padding: '0 16px', display: 'flex', alignItems: 'center', gap: 16, color: '#a1a1aa', fontSize: 11, fontFamily: 'monospace' }}>
+    <div
+      style={{
+        height: 28,
+        borderTop: 'var(--border-faint)',
+        background: 'var(--color-bg)',
+        padding: '0 var(--space-4)',
+        display: 'flex',
+        alignItems: 'center',
+        gap: 'var(--space-4)',
+        color: 'var(--text-section)',
+        fontSize: 'var(--font-size-meta)',
+        fontFamily: 'var(--font-mono)',
+      }}
+    >
       {runningAgent ? (
         <span>
           <span style={{ color: '#22c55e' }}>● running:</span> {runningAgent.agent}
-          {runningAgent.duration ? ` (${Math.round(runningAgent.duration / 100) / 10}s)` : ''}
+          {callElapsed > 0 ? ` (${(callElapsed / 1000).toFixed(1)}s)` : ''}
         </span>
       ) : (
-        <span style={{ color: '#71717a' }}>○ idle</span>
+        <span style={{ color: 'var(--text-meta)' }}>○ idle</span>
       )}
       <span>queued: {queuedCount}</span>
       <span>done: {completedCount}</span>
@@ -115,7 +158,7 @@ export function StatusBar() {
       <button
         type="button"
         onClick={toggleMonitorPanel}
-        style={{ background: 'transparent', border: 'none', color: '#a1a1aa', font: 'inherit', cursor: 'pointer', padding: 0 }}
+        style={{ background: 'transparent', border: 'none', color: 'var(--text-section)', font: 'inherit', cursor: 'pointer', padding: 0 }}
         title="Click to toggle operations panel"
       >
         ops: {ops.length}{top ? ` (${top.name}: ${Math.round(top.elapsed / 100) / 10}s)` : ''}
@@ -125,22 +168,25 @@ export function StatusBar() {
           ram: {memUsed}MB
         </span>
       )}
-      <span style={{ marginLeft: 'auto', display: 'flex', gap: 10, alignItems: 'center' }}>
-        <span>
-          tokens: {totalTokens.toLocaleString()}
-          {totalTokens > 0 && (
-            <span style={{ color: '#52525b' }}> ({promptTokens.toLocaleString()} in / {completionTokens.toLocaleString()} out)</span>
-          )}
-        </span>
-        {tps && <span style={{ color: '#60a5fa' }}>{tps} t/s</span>}
-        {Object.keys(phaseTokens).length > 0 && (
-          <span style={{ color: '#52525b' }}>
-            {Object.entries(phaseTokens).map(([p, t]) =>
-              `${p}: ${t >= 1000 ? (t / 1000).toFixed(1) + 'K' : t}`
-            ).join(' | ')}
+
+      {inExecute && (
+        <StepProgress
+          index={executeStepIndex}
+          total={executeStepTotal}
+          label={stepLabel}
+          critic={criticCycle}
+          pct={progressPct}
+        />
+      )}
+
+      <span style={{ marginLeft: 'auto', display: 'flex', gap: 'var(--space-3)', alignItems: 'center' }}>
+        {displayRate > 0 && (
+          <span style={{ color: '#60a5fa' }}>
+            {displayRate.toFixed(1)} {rateLabel}
           </span>
         )}
-        {pipelineStartedAt && <span style={{ color: '#71717a' }}>{formatElapsed(elapsed)}</span>}
+        <span>{formatCompactTokens(totalTokens)} tokens</span>
+        {pipelineStartedAt && <span style={{ color: 'var(--text-meta)' }}>{formatElapsed(elapsed)}</span>}
       </span>
       {Object.keys(profiles).length > 0 && (
         <select
@@ -149,10 +195,10 @@ export function StatusBar() {
           style={{
             background: '#18181b',
             border: '1px solid rgba(255,255,255,0.12)',
-            borderRadius: 4,
-            color: '#e4e4e7',
-            fontSize: 11,
-            fontFamily: 'monospace',
+            borderRadius: 'var(--radius-chip)',
+            color: 'var(--text-body)',
+            fontSize: 'var(--font-size-meta)',
+            fontFamily: 'var(--font-mono)',
             padding: '1px 4px',
             cursor: 'pointer',
             outline: 'none',
@@ -167,5 +213,56 @@ export function StatusBar() {
       )}
       <ProjectRootPicker />
     </div>
+  );
+}
+
+function StepProgress({ index, total, label, critic, pct }) {
+  const text = label
+    ? `Step ${Math.min(index + 1, total)} / ${total} — ${label}`
+    : `Step ${Math.min(index + 1, total)} / ${total}`;
+  const criticText = critic
+    ? ` · Fix cycle ${critic.cycle}/${critic.maxCycles} (${critic.remaining} remaining)`
+    : '';
+  return (
+    <span
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 2,
+        minWidth: 220,
+        maxWidth: 480,
+        color: 'var(--text-section)',
+      }}
+      title={text + criticText}
+    >
+      <span
+        style={{
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          whiteSpace: 'nowrap',
+        }}
+      >
+        {text}
+        {critic && <span style={{ color: '#f59e0b' }}>{criticText}</span>}
+      </span>
+      <span
+        style={{
+          height: 3,
+          background: 'rgba(255,255,255,0.06)',
+          borderRadius: 2,
+          overflow: 'hidden',
+        }}
+      >
+        <span
+          style={{
+            display: 'block',
+            height: '100%',
+            width: `${pct}%`,
+            background: 'var(--color-accent)',
+            transition: 'width 200ms ease-out',
+          }}
+        />
+      </span>
+    </span>
   );
 }

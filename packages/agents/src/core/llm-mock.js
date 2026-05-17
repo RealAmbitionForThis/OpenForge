@@ -383,6 +383,7 @@ export class MockLLMClient {
     // Per-agent response overrides keyed by agentName. Used by tests so they
     // can simulate, e.g., advocate saying "run" while pragmatist says "skip".
     this.overrides = {};
+    this.profile = options.profile || { context_size: 65536, max_tokens: 32768 };
   }
 
   reset() {

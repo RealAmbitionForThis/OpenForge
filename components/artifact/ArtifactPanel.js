@@ -3,18 +3,18 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useStore } from '../../lib/store.js';
 import { Markdown } from '../chat/Markdown.js';
+import { StatsPanel } from './StatsPanel.js';
 
 const TAB_DEFS = [
   { id: 'council', label: 'Council', hasData: (s) => s.councilMembers?.length > 0 },
   { id: 'plan', label: 'Plan', hasData: (s) => s.planSteps?.length > 0 || s.plan || s.autoSelectedMode },
   { id: 'review', label: 'Review', hasData: (s) => s.findings?.length > 0 || s.healthScore != null },
   { id: 'report', label: 'Report', hasData: (s) => !!s.lastReportContent },
+  { id: 'stats', label: 'Stats', hasData: (s) => s.totalTokens > 0 || !!s.runningAgent },
+  { id: 'context', label: 'Context', hasData: (s) => !!s.promptContext },
 ];
 
 function pickAutoTab(state) {
-  // Live phase wins — when the orchestrator is mid-stream we want the panel
-  // to track the current stage even if older artifacts (plan, findings) are
-  // still in state.
   const phase = (state.currentPhase || '').split(':')[0];
   if (phase === 'council') return 'council';
   if (phase === 'review') return 'review';
@@ -52,6 +52,10 @@ export function ArtifactPanel() {
   const autoSelectedMode = useStore((s) => s.autoSelectedMode);
   const autoSelectedModeReason = useStore((s) => s.autoSelectedModeReason);
   const codingMode = useStore((s) => s.codingMode);
+  const executeStepIndex = useStore((s) => s.executeStepIndex);
+  const executeStepTotal = useStore((s) => s.executeStepTotal);
+  const phaseRoot = (useStore((s) => s.currentPhase) || '').split(':')[0];
+  const inExecute = phaseRoot === 'execute' && executeStepTotal > 0;
 
   const findings = useStore((s) => s.findings);
   const healthScore = useStore((s) => s.healthScore);
@@ -71,11 +75,10 @@ export function ArtifactPanel() {
   const councilConvergence = useStore((s) => s.councilConvergence);
   const currentPhase = useStore((s) => s.currentPhase);
   const bypassApprovals = useStore((s) => s.bypassApprovals);
+  const promptContext = useStore((s) => s.promptContext);
 
   const state = useStore.getState();
-  // In auto/bypass mode, ignore manual tab pins so the panel always follows
-  // the live phase. Otherwise honor the user's click.
-  const useAuto = tab === 'auto' || bypassApprovals;
+  const useAuto = tab === 'auto';
   const effectiveTab = useMemo(() => (useAuto ? pickAutoTab(state) : tab),
     [useAuto, tab, currentPhase, councilActive, reportContent, planSteps, findings]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -160,25 +163,44 @@ export function ArtifactPanel() {
                 </div>
               )}
               {planSteps?.length > 0 ? (
-                <ol style={{ paddingLeft: 18 }}>
-                  {planSteps.map((s) => (
-                    <li key={s.id} style={{ marginBottom: 12, fontSize: 13, color: '#e4e4e7' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        {s.action && (
-                          <span style={{ fontSize: 10, textTransform: 'uppercase', color: s.action === 'create' ? '#22c55e' : s.action === 'delete' ? '#ef4444' : '#3b82f6', background: 'rgba(255,255,255,0.04)', padding: '1px 5px', borderRadius: 3, letterSpacing: '0.04em' }}>{s.action}</span>
-                        )}
-                        <span>{s.description}</span>
-                      </div>
-                      {s.files?.length > 0 && (
-                        <div style={{ fontSize: 11, color: '#71717a', marginTop: 2 }}>
-                          {s.files.map((f) => <code key={f} style={{ marginRight: 6 }}>{f}</code>)}
+                <ol style={{ paddingLeft: 18, listStyle: 'none', margin: 0 }}>
+                  {planSteps.map((s, idx) => {
+                    const isDone = inExecute && idx < executeStepIndex;
+                    const isActive = inExecute && idx === executeStepIndex;
+                    const isFuture = inExecute && idx > executeStepIndex;
+                    return (
+                      <li
+                        key={s.id}
+                        style={{
+                          marginBottom: 10,
+                          padding: isActive ? '8px 10px' : '4px 0',
+                          fontSize: 13,
+                          color: '#e4e4e7',
+                          opacity: isFuture ? 0.5 : 1,
+                          background: isActive ? 'rgba(99,102,241,0.08)' : 'transparent',
+                          border: isActive ? '1px solid rgba(99,102,241,0.3)' : '1px solid transparent',
+                          borderRadius: 6,
+                          transition: 'opacity 200ms ease-out',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <StepMarker done={isDone} active={isActive} index={idx + 1} />
+                          {s.action && (
+                            <span style={{ fontSize: 10, textTransform: 'uppercase', color: s.action === 'create' ? '#22c55e' : s.action === 'delete' ? '#ef4444' : '#3b82f6', background: 'rgba(255,255,255,0.04)', padding: '1px 5px', borderRadius: 3, letterSpacing: '0.04em' }}>{s.action}</span>
+                          )}
+                          <span>{s.description}</span>
                         </div>
-                      )}
-                      {s.dependencies?.length > 0 && (
-                        <div style={{ fontSize: 10, color: '#52525b', marginTop: 2 }}>depends on: {s.dependencies.join(', ')}</div>
-                      )}
-                    </li>
-                  ))}
+                        {s.files?.length > 0 && (
+                          <div style={{ fontSize: 11, color: '#71717a', marginTop: 2, paddingLeft: 22 }}>
+                            {s.files.map((f) => <code key={f} style={{ marginRight: 6 }}>{f}</code>)}
+                          </div>
+                        )}
+                        {s.dependencies?.length > 0 && (
+                          <div style={{ fontSize: 10, color: '#52525b', marginTop: 2, paddingLeft: 22 }}>depends on: {s.dependencies.join(', ')}</div>
+                        )}
+                      </li>
+                    );
+                  })}
                 </ol>
               ) : <div style={{ color: '#71717a', fontSize: 12 }}>No plan steps yet.</div>}
 
@@ -280,13 +302,190 @@ export function ArtifactPanel() {
             </>
           ) : <Empty hint="No council session. Use /council in chat or council mode." />
         )}
+
+        {effectiveTab === 'stats' && <StatsPanel />}
+
+        {effectiveTab === 'context' && (
+          promptContext ? (
+            <PromptContextView context={promptContext} />
+          ) : <Empty hint="No prompt context yet. Start a build to see what's being sent to the LLM." />
+        )}
       </div>
     </div>
   );
 }
 
+function StepMarker({ done, active, index }) {
+  if (done) {
+    return (
+      <span
+        aria-label="completed step"
+        style={{
+          width: 16,
+          height: 16,
+          borderRadius: '50%',
+          background: '#22c55e',
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          color: '#0a0a0f',
+          fontSize: 10,
+          fontWeight: 700,
+          flexShrink: 0,
+        }}
+      >✓</span>
+    );
+  }
+  if (active) {
+    return (
+      <span
+        aria-label="current step"
+        style={{
+          width: 16,
+          height: 16,
+          borderRadius: '50%',
+          border: '2px solid rgba(99,102,241,0.3)',
+          borderTopColor: '#6366f1',
+          flexShrink: 0,
+          animation: 'forge-spin 0.8s linear infinite',
+        }}
+      />
+    );
+  }
+  return (
+    <span
+      style={{
+        width: 16,
+        height: 16,
+        borderRadius: '50%',
+        border: '1px solid rgba(255,255,255,0.1)',
+        color: '#71717a',
+        fontSize: 10,
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        flexShrink: 0,
+        fontFamily: 'var(--font-mono)',
+      }}
+    >{index}</span>
+  );
+}
+
 function Empty({ hint }) {
   return <div style={{ color: '#71717a', fontSize: 12, padding: 20, textAlign: 'center' }}>{hint}</div>;
+}
+
+function PromptContextView({ context }) {
+  const { agent, iteration, breakdown, systemPromptPreview, timestamp, trimmedCount, compacted, contextBudget, inputBudget, utilizationPercent } = context;
+  const b = breakdown || {};
+  const total = b.totalTokensEstimate || 0;
+  const barMax = Math.max(total, 1);
+  const util = Math.max(0, utilizationPercent || 0);
+  const utilColor = util >= 90 ? '#ef4444' : util >= 70 ? '#f59e0b' : '#22c55e';
+  const segments = [
+    { label: 'System prompt', tokens: b.systemPromptTokens || 0, color: '#6366f1' },
+    { label: 'Tool schemas', tokens: b.toolSchemaTokens || 0, color: '#f59e0b' },
+    { label: 'User messages', tokens: b.userTokens || 0, color: '#22c55e' },
+    { label: 'Assistant history', tokens: b.assistantTokens || 0, color: '#3b82f6' },
+    { label: 'Tool results', tokens: b.toolResultTokens || 0, color: '#ef4444' },
+  ];
+  const [showPreview, setShowPreview] = useState(false);
+
+  return (
+    <>
+      <h3 style={{ marginTop: 0, color: '#e4e4e7', fontSize: 14 }}>Prompt Context</h3>
+      <div style={{ fontSize: 11, color: '#71717a', marginBottom: 12, fontFamily: 'monospace' }}>
+        Agent: {agent} · Turn {(iteration || 0) + 1} · {timestamp ? new Date(timestamp).toLocaleTimeString() : ''}
+      </div>
+
+      {/* Status badges */}
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
+        {compacted && (
+          <span style={{ fontSize: 10, padding: '2px 8px', borderRadius: 99, background: 'rgba(234,179,8,0.15)', color: '#f59e0b', border: '1px solid rgba(234,179,8,0.3)' }}>
+            ⚡ Compacted
+          </span>
+        )}
+        {trimmedCount > 0 && (
+          <span style={{ fontSize: 10, padding: '2px 8px', borderRadius: 99, background: 'rgba(239,68,68,0.15)', color: '#ef4444', border: '1px solid rgba(239,68,68,0.3)' }}>
+            ✂ {trimmedCount} tool result{trimmedCount > 1 ? 's' : ''} trimmed
+          </span>
+        )}
+        <span style={{ fontSize: 10, padding: '2px 8px', borderRadius: 99, background: 'rgba(99,102,241,0.15)', color: '#a5b4fc', border: '1px solid rgba(99,102,241,0.3)' }}>
+          {b.totalMessages || 0} messages
+        </span>
+      </div>
+
+      {inputBudget > 0 && (
+        <div style={{ marginBottom: 16 }}>
+          <div style={{ fontSize: 11, color: '#a1a1aa', marginBottom: 4 }}>
+            Using <strong style={{ color: '#e4e4e7' }}>{util.toFixed(1)}%</strong> of input budget
+            {' '}({total.toLocaleString()} / {inputBudget.toLocaleString()} tokens)
+            <span style={{ color: '#52525b' }}> · context {(contextBudget || 0).toLocaleString()}</span>
+          </div>
+          <div style={{ height: 8, borderRadius: 4, overflow: 'hidden', background: '#1a1a2e' }}>
+            <div style={{ width: `${Math.min(util, 100)}%`, height: '100%', background: utilColor, opacity: 0.9 }} />
+          </div>
+        </div>
+      )}
+
+      <div style={{ marginBottom: 16 }}>
+        <div style={{ fontSize: 11, color: '#a1a1aa', marginBottom: 4 }}>
+          Total: <strong style={{ color: '#e4e4e7' }}>{total.toLocaleString()}</strong> tokens estimated
+        </div>
+        <div style={{ height: 20, borderRadius: 4, overflow: 'hidden', display: 'flex', background: '#1a1a2e' }}>
+          {segments.map((seg) => (
+            seg.tokens > 0 ? (
+              <div
+                key={seg.label}
+                title={`${seg.label}: ${seg.tokens.toLocaleString()} tokens`}
+                style={{
+                  width: `${(seg.tokens / barMax) * 100}%`,
+                  background: seg.color,
+                  minWidth: seg.tokens > 0 ? 2 : 0,
+                  opacity: 0.8,
+                }}
+              />
+            ) : null
+          ))}
+        </div>
+      </div>
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        {segments.map((seg) => (
+          <div key={seg.label} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span style={{ width: 8, height: 8, borderRadius: 2, background: seg.color, display: 'inline-block' }} />
+              <span style={{ color: '#a1a1aa' }}>{seg.label}</span>
+            </div>
+            <span style={{ color: '#e4e4e7', fontFamily: 'monospace', fontSize: 11 }}>
+              {seg.tokens.toLocaleString()} <span style={{ color: '#52525b' }}>({total > 0 ? ((seg.tokens / total) * 100).toFixed(0) : 0}%)</span>
+            </span>
+          </div>
+        ))}
+      </div>
+
+      {systemPromptPreview && (
+        <div style={{ marginTop: 16 }}>
+          <button
+            type="button"
+            onClick={() => setShowPreview(!showPreview)}
+            style={{ background: 'transparent', border: 'none', color: '#a5b4fc', fontSize: 11, cursor: 'pointer', padding: 0, fontFamily: 'monospace' }}
+          >
+            {showPreview ? '▼' : '▶'} Full system prompt ({(b.systemPromptTokens || 0).toLocaleString()} tokens)
+          </button>
+          {showPreview && (
+            <pre style={{
+              marginTop: 8, padding: 10, background: '#141420', border: '1px solid rgba(255,255,255,0.06)',
+              borderRadius: 6, fontSize: 10, color: '#a1a1aa', whiteSpace: 'pre-wrap', wordBreak: 'break-word',
+              maxHeight: 600, overflowY: 'auto', lineHeight: 1.5,
+            }}>
+              {systemPromptPreview}
+            </pre>
+          )}
+        </div>
+      )}
+    </>
+  );
 }
 
 // Auto-mode tradeoff resolution panel. Shown after rounds when the council
@@ -436,17 +635,13 @@ function positionColor(position) {
   }
 }
 
-// Round-by-round transcript. Groups completed statements by round number.
-// The current round (if still streaming) merges in live tokens for the
-// active speaker so the user sees text appear as agents reply.
 function CouncilRounds({ transcript, summaries, speaker, streaming, currentRound, active }) {
   const rounds = new Map();
   for (const entry of transcript) {
     if (!rounds.has(entry.round)) rounds.set(entry.round, []);
     rounds.get(entry.round).push(entry);
   }
-  // Synthesize a current-round entry for the live speaker if we have streaming
-  // text that isn't yet in the transcript (turn hasn't completed).
+
   if (active && speaker && streaming?.[speaker]) {
     const r = currentRound || Math.max(0, ...rounds.keys()) + 1;
     const already = (rounds.get(r) || []).some((e) => e.agent === speaker);

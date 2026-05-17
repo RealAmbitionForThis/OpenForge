@@ -2,6 +2,7 @@ import { createLogger } from './log.js';
 import { getMockClient } from './llm-mock.js';
 import { parseSSEStream } from './llm-stream.js';
 import { defaultConfig } from '../../../../lib/config/defaults.js';
+import { LLM } from '../constants/index.js';
 
 const log = createLogger('llm');
 
@@ -192,25 +193,57 @@ export class RealLLMClient {
     this.endpoint = config?.llm?.endpoint || config?.endpoint || 'http://localhost:8080/v1';
     this.apiKey = config?.llm?.api_key || config?.api_key || '';
     this.timeout = this.profile.timeout ?? defaultConfig.llm.timeout;
-    this.retries = this.profile.retries ?? 3;
-    this.retryBackoffMs = config?.llm?.retry_backoff_ms ?? config?.retry_backoff_ms ?? 750;
+    this.retryBackoffMs = config?.llm?.retry_backoff_ms ?? config?.retry_backoff_ms ?? LLM.RETRY_BACKOFF_MS;
     // Soft-switch is per-profile but allow a config override for diagnostics.
     this.useSoftSwitch = config?.llm?.use_soft_switch ?? this.profile.thinking?.soft_switch ?? true;
   }
 
-  buildRequestBody(messages, options = {}) {
+  // Single chokepoint to the LLM API. All callers route through chat() → here.
+  // Invariants enforced LAST, immediately before fetch:
+  //   - AT MOST ONE role:'system' message, at index 0
+  //     (llama-server rejects any system at i > 0 — even adjacent systems)
+  //   - At least one role:'user' message exists
+  //   - Caller's messages array is never mutated
+  async _sendChatRequest(messages, options = {}) {
     const template = options.agent?.template;
-    // Thinking mode is a profile-level decision. Templates do not vote on it.
-    // Honor an explicit per-call `thinking` override (CLI/runtime), otherwise
-    // mirror what the active model profile supports.
     const thinking = typeof options.thinking === 'boolean'
       ? options.thinking
       : this.profile.thinking?.supported !== false;
     const sampling = selectSamplingParams(this.profile, thinking, template);
+
+    // Pipeline: soft-switch → thinking control → merge-system → user-injection.
+    // Each step returns a fresh array; nothing mutates the caller's input.
     const softSwitched = (this.useSoftSwitch && this.profile.thinking?.soft_switch)
       ? appendThinkingSwitch(messages, thinking)
       : messages;
-    const finalMessages = applyThinkingControl(softSwitched, this.profile, thinking);
+    const thinkingControlled = applyThinkingControl(softSwitched, this.profile, thinking);
+
+    // MERGE system messages into one at index 0. llama-server's chat handler
+    // throws "System message must be at the beginning" for ANY system message
+    // at index > 0 — including a second system right after the first. Sources
+    // that produce multiple systems:
+    //   - compactMessages() prepends a synthetic "[Previous conversation
+    //     compacted] …" system alongside the original
+    //   - applyThinkingControl() prepends a Gemma <|think|> marker, which
+    //     combined with a synthetic compaction system means two systems
+    //   - Council schema-retry spreads `[...messages, asst, user]` where
+    //     `messages` already started with one system
+    const sysMessages = thinkingControlled.filter(m => m.role === 'system');
+    const otherMessages = thinkingControlled.filter(m => m.role !== 'system');
+    const mergedSystem = sysMessages.length > 0
+      ? { role: 'system', content: sysMessages.map(m => m.content || '').filter(Boolean).join('\n\n') }
+      : null;
+    let finalMessages = mergedSystem ? [mergedSystem, ...otherMessages] : [...otherMessages];
+
+    // User-injection: vLLM/OpenAI API requires at least one user message.
+    // After compaction/trim, the user message can be lost; inject a minimal
+    // one (after the single system) to prevent a 400.
+    if (!finalMessages.some(m => m.role === 'user')) {
+      log.warn('No user message — injecting synthetic to prevent LLM 400');
+      finalMessages = mergedSystem
+        ? [mergedSystem, { role: 'user', content: 'Continue with the task as described in the system prompt.' }, ...otherMessages]
+        : [{ role: 'user', content: 'Continue with the task as described in the system prompt.' }, ...otherMessages];
+    }
 
     // max_tokens is ALWAYS the active profile's value. Templates do not get to
     // override this — single source of truth for context-window budgeting.
@@ -247,56 +280,77 @@ export class RealLLMClient {
         body.presence_penalty = this.profile.tools.presence_penalty_override;
       }
     }
-    return body;
-  }
 
-  async sendChatRequest(body, options = {}) {
-    const ctrl = new AbortController();
-    const timeoutSig = setTimeout(() => ctrl.abort(), this.timeout);
-    const upstream = options.signal;
-    if (upstream) {
-      if (upstream.aborted) ctrl.abort();
-      else upstream.addEventListener('abort', () => ctrl.abort(), { once: true });
+    // Final invariant assertion — if any of these fire we've found a path
+    // that bypassed the chokepoint. Dump everything for forensics rather than
+    // sending malformed data to vLLM and getting back a generic 400.
+    const dump = () => body.messages.map((m, i) => ({ i, role: m.role, len: (m.content || '').length }));
+    const systemCount = body.messages.filter(m => m.role === 'system').length;
+    if (systemCount > 1) {
+      throw new Error(`LLM invariant violated: ${systemCount} system messages (llama-server allows only one). Roles: ${JSON.stringify(dump())}`);
     }
+    if (systemCount === 1 && body.messages[0].role !== 'system') {
+      throw new Error(`LLM invariant violated: system message not at index 0. Roles: ${JSON.stringify(dump())}`);
+    }
+    if (!body.messages.some(m => m.role === 'user')) {
+      throw new Error(`LLM invariant violated: no user message after safety nets. Roles: ${JSON.stringify(dump())}`);
+    }
+
+    log.info('[LLM SEND]', JSON.stringify(body.messages.map(m => ({ role: m.role, len: (m.content || '').length }))));
+
     const headers = { 'Content-Type': 'application/json' };
     if (this.apiKey) headers['Authorization'] = `Bearer ${this.apiKey}`;
+    const upstream = options.signal;
 
-    try {
-      const response = await fetch(`${this.endpoint}/chat/completions`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(body),
-        signal: ctrl.signal,
-      });
-      if (!response.ok) {
-        const errBody = await response.json().catch(() => ({}));
-        const msg = errBody.error?.message || `HTTP ${response.status}`;
-        throw new Error(`LLM ${response.status}: ${msg}`);
+    for (let attempt = 1; attempt <= LLM.MAX_RETRIES; attempt++) {
+      // Per-attempt: fresh controller+timeout; previous attempt's signal is in
+      // a terminal state and can't be reused.
+      const ctrl = new AbortController();
+      let timedOut = false;
+      const timeoutSig = setTimeout(() => { timedOut = true; ctrl.abort(); }, this.timeout);
+      if (upstream) {
+        if (upstream.aborted) ctrl.abort();
+        else upstream.addEventListener('abort', () => ctrl.abort(), { once: true });
       }
-      if (options.stream) {
-        return parseSSEStream(response.body, options.onToken, this.profile, { abortController: ctrl });
+      try {
+        const response = await fetch(`${this.endpoint}/chat/completions`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(body),
+          signal: ctrl.signal,
+        });
+        if (!response.ok) {
+          const errBody = await response.json().catch(() => ({}));
+          const msg = errBody.error?.message || `HTTP ${response.status}`;
+          throw new Error(`LLM ${response.status}: ${msg}`);
+        }
+        if (options.stream) {
+          return await parseSSEStream(response.body, options.onToken, this.profile, {
+            abortController: ctrl,
+            onToolCallStart: options.onToolCallStart,
+          });
+        }
+        const data = await response.json();
+        return parseLLMResponse(data, this.profile);
+      } catch (err) {
+        // User cancellation (upstream signal) is never retried. Internal
+        // timeouts manifest as AbortError too, but `timedOut` distinguishes
+        // them — those still retry.
+        if (err.name === 'AbortError' && !timedOut) throw err;
+        if (attempt < LLM.MAX_RETRIES) {
+          log.warn('llm call failed', { attempt, max: LLM.MAX_RETRIES, err: err.message });
+          await delay(this.retryBackoffMs * attempt);
+          continue;
+        }
+        throw err;
+      } finally {
+        clearTimeout(timeoutSig);
       }
-      const data = await response.json();
-      return parseLLMResponse(data, this.profile);
-    } finally {
-      clearTimeout(timeoutSig);
     }
   }
 
   async chat(messages, options = {}) {
-    const body = this.buildRequestBody(messages, options);
-    let lastErr;
-    for (let attempt = 0; attempt < this.retries; attempt++) {
-      try {
-        return await this.sendChatRequest(body, options);
-      } catch (err) {
-        lastErr = err;
-        log.warn('llm call failed', { attempt: attempt + 1, retries: this.retries, err: err.message });
-        if (attempt === this.retries - 1) throw err;
-        await delay(this.retryBackoffMs * (attempt + 1));
-      }
-    }
-    throw lastErr;
+    return await this._sendChatRequest(messages, options);
   }
 }
 

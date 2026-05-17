@@ -1,5 +1,6 @@
 import { createLogger } from './log.js';
 import { defaultConfig } from '../../../../lib/config/defaults.js';
+import { QUEUE } from '../constants/index.js';
 
 const log = createLogger('queue');
 
@@ -13,7 +14,7 @@ export class AgentQueue {
     this.running = null;
     this.history = [];
     this.listeners = new Set();
-    this.maxHistory = 500;
+    this.maxHistory = QUEUE.MAX_HISTORY;
     this.paused = false;
     this.config = null;
     this._stallInterval = null;
@@ -25,7 +26,7 @@ export class AgentQueue {
   startStallDetection(config) {
     this.config = config || this.config;
     if (this._stallInterval) return;
-    this._stallInterval = setInterval(() => this._checkStall(), 30000);
+    this._stallInterval = setInterval(() => this._checkStall(), QUEUE.STALL_CHECK_MS);
     if (typeof this._stallInterval.unref === 'function') this._stallInterval.unref();
   }
 

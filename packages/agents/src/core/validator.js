@@ -25,12 +25,20 @@ function stripThinkingTags(raw) {
   return raw.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
 }
 
+function normalizeQuotes(text) {
+  return text
+    .replace(/[“”]/g, '"')
+    .replace(/[‘’]/g, "'");
+}
+
+function stripTrailingCommas(text) {
+  return text.replace(/,(\s*[}\]])/g, '$1');
+}
+
 function tryParse(text) {
   if (!text) return null;
   try {
     const value = JSON.parse(text);
-    // Agents must return objects or arrays. Primitives (42, true, "string")
-    // are never valid agent output and should fail validation immediately.
     if (value === null) return null;
     if (typeof value !== 'object') return null;
     return value;
@@ -39,33 +47,68 @@ function tryParse(text) {
   }
 }
 
+function tryParseLenient(text) {
+  if (!text) return null;
+  return (
+    tryParse(text)
+    || tryParse(stripTrailingCommas(text))
+    || tryParse(stripTrailingCommas(normalizeQuotes(text)))
+  );
+}
+
+// Yield every balanced open/close substring, longest first. String contents
+// (with escape handling) are skipped so a `{` inside `"..."` doesn't count.
+function* balancedCandidates(text, open, close) {
+  const candidates = [];
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] !== open) continue;
+    let depth = 0;
+    let inString = false;
+    let escape = false;
+    for (let j = i; j < text.length; j++) {
+      const c = text[j];
+      if (escape) { escape = false; continue; }
+      if (c === '\\') { escape = true; continue; }
+      if (c === '"') { inString = !inString; continue; }
+      if (inString) continue;
+      if (c === open) depth++;
+      else if (c === close) {
+        depth--;
+        if (depth === 0) {
+          candidates.push(text.slice(i, j + 1));
+          break;
+        }
+      }
+    }
+  }
+  candidates.sort((a, b) => b.length - a.length);
+  for (const c of candidates) yield c;
+}
+
 export function extractJSON(raw) {
   if (raw == null) return null;
   if (typeof raw === 'object') return raw;
 
-  let cleaned = stripThinkingTags(String(raw)).trim();
+  const cleaned = stripThinkingTags(String(raw)).trim();
   if (!cleaned) return null;
 
-  let parsed = tryParse(cleaned);
+  let parsed = tryParseLenient(cleaned);
   if (parsed !== null) return parsed;
 
-  const fenceMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/);
-  if (fenceMatch) {
-    parsed = tryParse(fenceMatch[1].trim());
+  const fenceRe = /```(?:json|JSON)?\s*([\s\S]*?)```/g;
+  let fence;
+  while ((fence = fenceRe.exec(cleaned)) !== null) {
+    parsed = tryParseLenient(fence[1].trim());
     if (parsed !== null) return parsed;
   }
 
-  const braceStart = cleaned.indexOf('{');
-  const braceEnd = cleaned.lastIndexOf('}');
-  if (braceStart !== -1 && braceEnd > braceStart) {
-    parsed = tryParse(cleaned.slice(braceStart, braceEnd + 1));
+  for (const candidate of balancedCandidates(cleaned, '{', '}')) {
+    parsed = tryParseLenient(candidate);
     if (parsed !== null) return parsed;
   }
 
-  const bracketStart = cleaned.indexOf('[');
-  const bracketEnd = cleaned.lastIndexOf(']');
-  if (bracketStart !== -1 && bracketEnd > bracketStart) {
-    parsed = tryParse(cleaned.slice(bracketStart, bracketEnd + 1));
+  for (const candidate of balancedCandidates(cleaned, '[', ']')) {
+    parsed = tryParseLenient(candidate);
     if (parsed !== null) return parsed;
   }
 
@@ -94,10 +137,17 @@ function getRawText(response) {
   return null;
 }
 
+function snippet(text, n = 500) {
+  if (text == null) return '<empty>';
+  const s = String(text);
+  return s.length > n ? `${s.slice(0, n)}…[+${s.length - n} chars]` : s;
+}
+
 export async function runWithRetry({ schemaName, callFn, maxRetries = 3 }) {
   const schema = schemaName ? getSchema(schemaName) : null;
   const isTextSchema = schemaName === 'text';
   let lastErr;
+  let lastRawSnippet = null;
   let extraNote = null;
 
   for (let attempt = 0; attempt < maxRetries; attempt++) {
@@ -117,8 +167,9 @@ export async function runWithRetry({ schemaName, callFn, maxRetries = 3 }) {
         }
       }
       lastErr = new Error('Empty text response');
+      lastRawSnippet = snippet(getRawText(response));
       extraNote = 'Your previous reply was empty. Provide a non-empty plain-text answer.';
-      log.warn('text validation retry', { attempt: attempt + 1 });
+      log.warn('text validation retry', { attempt: attempt + 1, schemaName, raw: lastRawSnippet });
       continue;
     }
 
@@ -129,13 +180,20 @@ export async function runWithRetry({ schemaName, callFn, maxRetries = 3 }) {
         return { response, parsed: result.data, attempts: attempt + 1 };
       }
       lastErr = new Error('Schema validation failed: ' + result.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '));
+      lastRawSnippet = snippet(getRawText(response));
       extraNote = `Your previous output failed schema validation. Errors: ${lastErr.message}. Reply with valid JSON matching the requested schema. Start with { end with }. No prose.`;
     } else {
       lastErr = new Error('No JSON could be extracted from the response');
+      lastRawSnippet = snippet(getRawText(response));
       extraNote = 'Your previous output contained no parseable JSON. Reply with ONLY a single JSON object. Start with { end with }. No markdown, no prose.';
     }
-    log.warn('validation retry', { attempt: attempt + 1, error: lastErr.message });
+    log.warn('validation retry', { attempt: attempt + 1, schemaName, error: lastErr.message, raw: lastRawSnippet });
   }
 
-  throw lastErr || new Error('Validation failed after retries');
+  const final = lastErr || new Error('Validation failed after retries');
+  if (lastRawSnippet) {
+    final.message = `${final.message} (last response: ${lastRawSnippet})`;
+  }
+  log.error('validation failed after retries', { schemaName, error: final.message });
+  throw final;
 }

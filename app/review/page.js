@@ -1,13 +1,7 @@
 'use client';
 
 import { useStore } from '../../lib/store.js';
-
-const SEVERITY_COLOR = {
-  critical: '#ef4444',
-  important: '#f97316',
-  minor: '#3b82f6',
-  nit: '#71717a',
-};
+import { FindingCard } from '../../components/chat/FindingCard.js';
 
 export default function ReviewPage() {
   const findings = useStore((s) => s.findings);
@@ -25,18 +19,17 @@ export default function ReviewPage() {
         <p style={{ color: '#71717a', fontSize: 13 }}>No findings yet. Run a review from chat.</p>
       ) : (
         <ul style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: 0, listStyle: 'none' }}>
-          {findings.map((f) => (
-            <li key={f.id} style={{ background: '#141420', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 8, padding: 12 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-                <span style={{ background: SEVERITY_COLOR[f.severity] || '#71717a', color: '#0a0a0f', padding: '2px 8px', borderRadius: 4, fontSize: 10, fontWeight: 700, textTransform: 'uppercase' }}>{f.severity}</span>
-                <span style={{ color: '#e4e4e7', fontSize: 14 }}>{f.title}</span>
-                <span style={{ marginLeft: 'auto', color: '#71717a', fontSize: 11, fontFamily: 'monospace' }}>{f.location}</span>
-              </div>
-              {f.description && <div style={{ color: '#a1a1aa', fontSize: 13 }}>{f.description}</div>}
-              {f.evidence && (
-                <pre style={{ marginTop: 8, padding: 10, background: 'rgba(255,255,255,0.03)', borderRadius: 4, color: '#e4e4e7', fontSize: 12, overflow: 'auto' }}>{f.evidence}</pre>
-              )}
-              {f.fix && <div style={{ marginTop: 8, color: '#a1a1aa', fontSize: 12 }}><strong style={{ color: '#22c55e' }}>fix: </strong>{f.fix}</div>}
+          {findings.map((f, i) => (
+            <li key={f.id || i}>
+              <FindingCard
+                severity={f.severity}
+                title={f.title}
+                description={f.description}
+                fix={f.fix}
+                evidence={f.evidence}
+                location={f.location}
+                foundBy={f.foundBy}
+              />
             </li>
           ))}
         </ul>

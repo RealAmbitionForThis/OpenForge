@@ -20,7 +20,8 @@ export async function parseSSEStream(body, onToken, profile = null, options = {}
   let stopped = false;
   let loopTruncated = false;
 
-  const { abortController = null } = options;
+  const { abortController = null, onToolCallStart = null } = options;
+  const announcedIdx = new Set();
 
   const loopConfig = profile?.loopDetector;
   const detector = (loopConfig?.enabled !== false) ? new LoopDetector(loopConfig) : null;
@@ -93,6 +94,19 @@ export async function parseSSEStream(body, onToken, profile = null, options = {}
             }
             if (tc.id) toolCalls[idx].id = tc.id;
             if (tc.function?.name) toolCalls[idx].function.name += tc.function.name;
+            if (
+              onToolCallStart
+              && !announcedIdx.has(idx)
+              && tc.id
+              && toolCalls[idx].function.name
+            ) {
+              announcedIdx.add(idx);
+              onToolCallStart({
+                id: toolCalls[idx].id,
+                name: toolCalls[idx].function.name,
+                idx,
+              });
+            }
             if (tc.function?.arguments) {
               toolCalls[idx].function.arguments += tc.function.arguments;
               if (toolArgDetector) {
@@ -143,11 +157,18 @@ export async function parseSSEStream(body, onToken, profile = null, options = {}
     fullContent = fullContent.replace(/<\|channel>thought\n<channel\|>/g, '').trim();
   }
 
+  const announcedIds = [];
+  for (const idx of announcedIdx) {
+    const tc = toolCalls[idx];
+    if (tc?.id) announcedIds.push(tc.id);
+  }
+
   return {
     content: fullContent,
     thinking: fullThinking || null,
     toolCalls: toolCalls.filter(Boolean),
     usage,
     loopTruncated,
+    announcedToolCallIds: announcedIds,
   };
 }

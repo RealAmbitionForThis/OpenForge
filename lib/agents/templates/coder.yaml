@@ -100,6 +100,12 @@ prompt: |
   14. VERIFY AFTER YOU ACT: After running a command or making a change, verify it worked. Read the output. Check the file. Run the test.
   15. SEARCH BEFORE SHELL COMMANDS: Before running any CLI tool with flags or arguments (npx create-*, npm init, cargo init, dotnet new, etc.), web_search the exact command syntax first. CLI flags change between versions. A wrong flag silently produces garbage instead of errors.
   16. NEVER BYPASS SECURITY: Never use Set-ExecutionPolicy, -ExecutionPolicy Bypass, sudo without justification, or any command that weakens OS security. If a command is blocked, find an alternative approach (different shell, different tool, different invocation).
+  17. SEARCH BEFORE READING: To find where something is defined or used, call grep with the `context` param (like grep -C) instead of list_dir + read_file. One call finds the code AND shows surrounding lines.
+      - Find a function definition: grep the name with context: 10
+      - Find imports of a module: grep the import statement with context: 3
+      - Find component usages: grep the component name with context: 5
+      - Understand a file's structure: grep 'function|class|export' with context: 2
+      read_file only when you need the WHOLE file (e.g. before a rewrite). list_dir only for directory structure (e.g. new project).
   </rules>
 
   <output>

@@ -6,6 +6,7 @@ class StubClient {
   constructor(script) {
     this.script = [...script];
     this.callCount = 0;
+    this.profile = { context_size: 65536, max_tokens: 32768 };
   }
   async chat(messages) {
     this.callCount++;
@@ -86,6 +87,7 @@ describe('agenticLoop', () => {
     const repeating = { content: null, toolCalls: [{ id: 'tc-x' + Math.random(), type: 'function', function: { name: 'whatever', arguments: '{"n":' + Math.random() + '}' } }] };
     const client = {
       callCount: 0,
+      profile: { context_size: 65536, max_tokens: 32768 },
       async chat() {
         this.callCount++;
         return { content: null, toolCalls: [{ id: 'tc' + this.callCount, type: 'function', function: { name: 'x', arguments: `{"n":${this.callCount}}` } }] };
@@ -153,6 +155,7 @@ describe('agenticLoop', () => {
   it('injects warning after 10 consecutive similar calls', async () => {
     let callNum = 0;
     const client = {
+      profile: { context_size: 65536, max_tokens: 32768 },
       async chat() {
         callNum++;
         if (callNum <= 11) {

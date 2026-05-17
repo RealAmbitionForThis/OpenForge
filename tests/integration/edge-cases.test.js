@@ -452,7 +452,7 @@ describe('Edge: context compaction', () => {
     for (let i = 0; i < 12; i++) {
       messages.push({ role: i % 2 === 0 ? 'user' : 'assistant', content: 'x'.repeat(2000) });
     }
-    const compacted = await compactMessages(messages, 8000, async (msgs) => 'compacted ' + msgs.length);
+    const compacted = await compactMessages(messages, 8000, 0, async (msgs) => 'compacted ' + msgs.length);
     expect(compacted[0].role).toBe('system');
     expect(compacted.length).toBeLessThan(messages.length);
   });
@@ -460,7 +460,7 @@ describe('Edge: context compaction', () => {
   it('compactMessages falls back when summarizer throws', async () => {
     const messages = [{ role: 'system', content: 's' }];
     for (let i = 0; i < 10; i++) messages.push({ role: 'user', content: 'x'.repeat(2000) });
-    const compacted = await compactMessages(messages, 6000, async () => { throw new Error('summarizer down'); });
+    const compacted = await compactMessages(messages, 6000, 0, async () => { throw new Error('summarizer down'); });
     expect(compacted[0].role).toBe('system');
     expect(compacted.length).toBeLessThan(messages.length);
   });

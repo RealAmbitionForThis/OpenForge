@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import './setup.js';
-import { Conversation } from '../src/index.js';
+import { Conversation } from '../src/core/conversation.js';
 
 class StubAgent {
   constructor(name, queue) {

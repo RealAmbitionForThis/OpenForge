@@ -1,16 +1,18 @@
+import { LOOP_DETECTOR } from '../constants/index.js';
+
 export const DEFAULT_LOOP_CONFIG = Object.freeze({
   enabled: true,
-  checkInterval: 50,
-  windowSize: 2000,
-  patternMinLength: 100,
-  patternMaxLength: 500,
-  threshold: 3,
+  checkInterval: LOOP_DETECTOR.CHECK_INTERVAL,
+  windowSize: LOOP_DETECTOR.WINDOW_SIZE,
+  patternMinLength: LOOP_DETECTOR.PATTERN_MIN_LENGTH,
+  patternMaxLength: LOOP_DETECTOR.PATTERN_MAX_LENGTH,
+  threshold: LOOP_DETECTOR.THRESHOLD,
 });
 
-const SUBSTR_LEN = 30;
-const SUBSTR_THRESHOLD = 5;
-const SUBSTR_WINDOW = 3000;
-const MIN_CONTENT_LENGTH = 500;
+const SUBSTR_LEN = LOOP_DETECTOR.SUBSTR_LEN;
+const SUBSTR_THRESHOLD = LOOP_DETECTOR.SUBSTR_THRESHOLD;
+const SUBSTR_WINDOW = LOOP_DETECTOR.SUBSTR_WINDOW;
+const MIN_CONTENT_LENGTH = LOOP_DETECTOR.MIN_CONTENT_LENGTH;
 
 export class LoopDetector {
   constructor(config = {}) {
@@ -46,7 +48,7 @@ export class LoopDetector {
       ? fullContent.slice(-windowSize)
       : fullContent;
 
-    for (let len = patternMinLength; len <= patternMaxLength; len += 50) {
+    for (let len = patternMinLength; len <= patternMaxLength; len += LOOP_DETECTOR.PATTERN_STEP) {
       if (len > window.length) break;
       const candidate = window.slice(-len);
       let count = 0;
@@ -87,7 +89,7 @@ export class LoopDetector {
         for (const [, c] of counts) {
           if (c >= 2) totalRepeated += c * SUBSTR_LEN;
         }
-        if (totalRepeated > 100) {
+        if (totalRepeated > LOOP_DETECTOR.MIN_REPEATED_LENGTH) {
           const truncateAt = fullContent.indexOf(sub, fullContent.length - SUBSTR_WINDOW);
           return {
             looping: true,

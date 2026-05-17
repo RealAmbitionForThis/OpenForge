@@ -1,8 +1,7 @@
 export { Agent, loadTemplate } from './core/agent.js';
 export { Orchestrator } from './core/orchestrator.js';
 export { Council } from './core/council.js';
-export { Conversation } from './core/conversation.js';
-export { checkConsensus, extractPosition, nextRoundSpeakers, POSITIONS } from './core/consensus.js';
+export { checkConsensus, extractPosition, nextRoundSpeakers } from './core/consensus.js';
 export { agenticLoop } from './core/agentic-loop.js';
 export { compactMessages, shouldCompact, mechanicalCompact, COMPACTION_CONFIG } from './core/compact-messages.js';
 export { RealLLMClient, getClient, parseLLMResponse, isTestMode, resetClients, stripThinkingFromHistory, summarizeThinking, resolveProfile, FALLBACK_PROFILE } from './core/llm.js';

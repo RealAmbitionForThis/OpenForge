@@ -1,4 +1,4 @@
-import { createLogger, hasCheckpoint, steer } from '@openforge/agents';
+import { createLogger, hasCheckpoint, clearCheckpoint, steer } from '@openforge/agents';
 import { loadSession, appendMessage, saveSession } from '../../../lib/sessions/session.js';
 import { getProjectRoot } from '../../../lib/project-root.js';
 import { getRunner } from '../../../lib/pipeline/runner.js';
@@ -52,9 +52,12 @@ export async function POST(request) {
   try {
     const projectRoot = getProjectRoot();
 
-    if (!modeChanged && hasCheckpoint(projectRoot, sessionId)) {
-      const result = runner.startResume({ sessionId, message });
-      return Response.json(result);
+    // A typed message is always a fresh turn. Any stale checkpoint from a
+    // previous failure gets dropped here — the explicit `/api/chat/resume`
+    // endpoint (driven by the ResumeBanner) is the only path that continues
+    // from a checkpoint.
+    if (hasCheckpoint(projectRoot, sessionId)) {
+      clearCheckpoint(projectRoot, sessionId);
     }
 
     const result = runner.start({

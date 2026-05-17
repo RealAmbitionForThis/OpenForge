@@ -54,14 +54,12 @@ function ChatContent() {
 
           if (session) {
             setSession({ ...session, messages: [] });
-            if (session.hasCheckpoint) setPipelineStatus('interrupted');
             const restored = await replaySession(targetId, {
               signal: cancelled ? AbortSignal.abort() : undefined,
             });
 
             if (!cancelled && !restored) {
               setSession(session);
-              if (session.hasCheckpoint) setPipelineStatus('interrupted');
             }
             return;
           }
@@ -74,11 +72,9 @@ function ChatContent() {
           const session = await fetch(`/api/sessions/${id}`).then((r) => r.json()).catch(() => null);
           if (!cancelled && session) {
             setSession({ ...session, messages: [] });
-            if (session.hasCheckpoint) setPipelineStatus('interrupted');
             const restored = await replaySession(id);
             if (!cancelled && !restored) {
               setSession(session);
-              if (session.hasCheckpoint) setPipelineStatus('interrupted');
             }
           }
           return;

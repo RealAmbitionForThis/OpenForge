@@ -48,10 +48,10 @@ export function Sidebar() {
   }
 
   return (
-    <aside style={{ width: 240, borderRight: '1px solid rgba(255,255,255,0.08)', background: '#0a0a0f', padding: '16px', display: 'flex', flexDirection: 'column', gap: 16 }}>
+    <aside style={{ width: 240, borderRight: 'var(--border-faint)', background: 'var(--color-bg)', padding: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', transition: 'width 200ms ease-out' }}>
       <div>
-        <div style={{ color: '#e4e4e7', fontWeight: 600, fontSize: 16 }}>OpenForge</div>
-        <div style={{ color: '#71717a', fontSize: 12, marginTop: 4 }}>{sessionTitle || 'No active session'}</div>
+        <div style={{ color: 'var(--text-body)', fontWeight: 600, fontSize: 16 }}>OpenForge</div>
+        <div style={{ color: 'var(--text-meta)', fontSize: 'var(--font-size-name)', marginTop: 4 }}>{sessionTitle || 'No active session'}</div>
       </div>
 
       <button
@@ -70,7 +70,6 @@ export function Sidebar() {
       <nav style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
         <Link href="/" style={navStyle(path === '/' || path?.startsWith('/(chat)'))}>Chat</Link>
         <Link href="/plan" style={navStyle(path === '/plan')}>Plan</Link>
-        <Link href="/council" style={navStyle(path === '/council')}>Council</Link>
         <Link href="/review" style={navStyle(path === '/review')}>Review</Link>
         <Link href="/sessions" style={navStyle(path === '/sessions')}>Sessions</Link>
         <Link href="/settings" style={navStyle(path === '/settings')}>Settings</Link>

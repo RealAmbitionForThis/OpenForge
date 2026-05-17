@@ -1,10 +1,12 @@
+import { CONTEXT } from '../constants/index.js';
+
 // Default per-agent context budget (input side). Output reserve is the
 // max_tokens the model will produce — these together must stay under
 // profile.context_size. With profile defaults of 65536 ctx + 32768 max,
 // agents get 32K of input budget, well above the prior 24K cap.
-const DEFAULT_BUDGET = 32000;
-const DEFAULT_TEMPLATE_RESERVE = 4000;
-const DEFAULT_OUTPUT_RESERVE = 16384;
+const DEFAULT_BUDGET = CONTEXT.DEFAULT_BUDGET;
+const DEFAULT_TEMPLATE_RESERVE = CONTEXT.DEFAULT_TEMPLATE_RESERVE;
+const DEFAULT_OUTPUT_RESERVE = CONTEXT.DEFAULT_OUTPUT_RESERVE;
 
 export class ContextOverflowError extends Error {
   constructor(used, limit, hint) {

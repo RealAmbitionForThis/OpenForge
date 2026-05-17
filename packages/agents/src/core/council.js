@@ -6,16 +6,17 @@ import { createLogger } from './log.js';
 import { checkConsensus, extractPosition, nextRoundSpeakers } from './consensus.js';
 import { extractJSON, getSchema } from './validator.js';
 import { MonitoredOperation, getRegistry } from './monitor.js';
+import { COUNCIL } from '../constants/index.js';
 
 const log = createLogger('council');
 const noop = () => {};
 
-const NON_VOTING_ROLES = new Set(['nitpicker', 'moderator']);
+const NON_VOTING_ROLES = new Set(COUNCIL.NON_VOTING_ROLES);
 
-const HARD_CAP_ROUNDS = 20;
-const DEFAULT_STALE_THRESHOLD = 2;
-const DEFAULT_TIMEOUT = 28800000;
-const DEFAULT_STALL_MS = 600000;
+const HARD_CAP_ROUNDS = COUNCIL.HARD_CAP_ROUNDS;
+const DEFAULT_STALE_THRESHOLD = COUNCIL.DEFAULT_STALE_THRESHOLD;
+const DEFAULT_TIMEOUT = COUNCIL.DEFAULT_TIMEOUT_MS;
+const DEFAULT_STALL_MS = COUNCIL.DEFAULT_STALL_MS;
 
 function defaultLoadAgent(config, projectRoot) {
   return (name) => new Agent(name, config?.llm || config || {}, { projectRoot });
@@ -279,14 +280,21 @@ export class Council {
         tools: this.tools,
         sessionId: this.sessionId,
         maxIterations: 10,
-        contextBudget: this.config?.agents?.context_budget || 32000,
         summarizer: async (msgs) => mechanicalCompact(msgs),
         executeTool: this.executeTool,
         emit: (event) => {
+          // Tokens go to the council_token channel so the council UI can
+          // attribute them to the speaking agent and append to the right block.
           if (event.type === 'token') {
             if (this._monitor) this._monitor.reportProgress({ round, agent: name });
             this.emit({ type: 'council_token', agent: name, content: event.content, source: event.source });
+            return;
           }
+          // Everything else (tool_call_start, tool_call_result, agent_progress,
+          // prompt_context, loop_*, etc) passes through tagged with the council
+          // agent. sse-handler already routes tool_call_* to the active agent
+          // block via currentAgentBlockId, which council_speaker sets up.
+          this.emit({ ...event, councilAgent: name });
         },
       });
 

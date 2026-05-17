@@ -33,6 +33,28 @@ describe('extractJSON', () => {
     expect(extractJSON(null)).toBeNull();
     expect(extractJSON(undefined)).toBeNull();
   });
+
+  it('accepts JSON with trailing commas', () => {
+    expect(extractJSON('{"a":1,"b":[1,2,],}')).toEqual({ a: 1, b: [1, 2] });
+  });
+
+  it('accepts JSON wrapped in smart quotes from copy-paste artifacts', () => {
+    expect(extractJSON('{“a”:“hi”}')).toEqual({ a: 'hi' });
+  });
+
+  it('picks the longest balanced object when prose contains stray braces', () => {
+    const raw = 'Output format reminder: {} then the real answer: {"findings":[],"summary":"done"} ok';
+    expect(extractJSON(raw)).toEqual({ findings: [], summary: 'done' });
+  });
+
+  it('tries every fenced block, not just the first', () => {
+    const raw = '```\nnot json at all\n```\nactual answer below:\n```json\n{"ok":true}\n```';
+    expect(extractJSON(raw)).toEqual({ ok: true });
+  });
+
+  it('ignores braces that appear inside JSON string values', () => {
+    expect(extractJSON('Note: {"msg":"closing } in a string"}')).toEqual({ msg: 'closing } in a string' });
+  });
 });
 
 describe('extractFromResponse', () => {
@@ -94,6 +116,21 @@ describe('runWithRetry', () => {
         maxRetries: 2,
       }),
     ).rejects.toThrow();
+  });
+
+  it('embeds a snippet of the last raw response in the thrown error', async () => {
+    let thrown;
+    try {
+      await runWithRetry({
+        schemaName: 'findings',
+        callFn: async () => ({ content: 'sorry I cannot help with that request' }),
+        maxRetries: 1,
+      });
+    } catch (err) {
+      thrown = err;
+    }
+    expect(thrown).toBeDefined();
+    expect(thrown.message).toMatch(/last response: sorry I cannot help/);
   });
 
   it('passes through when no schema name', async () => {

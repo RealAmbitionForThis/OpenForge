@@ -1,4 +1,5 @@
 import { createLogger } from './log.js';
+import { HEARTBEAT } from '../constants/index.js';
 
 const log = createLogger('heartbeat');
 
@@ -6,7 +7,7 @@ const log = createLogger('heartbeat');
 // consecutive failures flip status to down. Single success while down flips
 // back to up. UI listens for 'up'/'down' events to gate the queue.
 export class LLMHeartbeat {
-  constructor({ endpoint, intervalMs = 15000, timeoutMs = 3000, fetchFn } = {}) {
+  constructor({ endpoint, intervalMs = HEARTBEAT.INTERVAL_MS, timeoutMs = HEARTBEAT.TIMEOUT_MS, fetchFn } = {}) {
     if (!endpoint) throw new Error('LLMHeartbeat requires endpoint');
     this.endpoint = endpoint.replace(/\/$/, '');
     this.intervalMs = intervalMs;
@@ -51,7 +52,7 @@ export class LLMHeartbeat {
       // network error, treat as failure
     }
     this.consecutiveFailures += 1;
-    if (this.consecutiveFailures >= 2 && this.isUp) {
+    if (this.consecutiveFailures >= HEARTBEAT.CONSECUTIVE_FAILURES_TO_FLIP && this.isUp) {
       this.isUp = false;
       this._emit('down');
     }

@@ -1,6 +1,8 @@
 import { makeEmitter, SSE_HEADERS } from '../../../../lib/sse-emit.js';
 import { readEventsAfter } from '../../../../lib/sessions/event-log.js';
 import { getEventBus } from '../../../../lib/pipeline/event-bus.js';
+import { EVENT } from '../../../../lib/constants/events.js';
+import { TIMING } from '../../../../lib/constants/timing.js';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -31,7 +33,7 @@ export async function GET(request) {
         if (event.seq <= currentSeq) return;
         currentSeq = event.seq;
         emitter.emit(event);
-        if (event.type === '__done') {
+        if (event.type === EVENT.DONE) {
           unsub();
           clearInterval(keepalive);
           emitter.done();
@@ -44,7 +46,7 @@ export async function GET(request) {
       let doneInReplay = false;
       for (const event of past) {
         emitter.emit(event);
-        if (event.type === '__done') {
+        if (event.type === EVENT.DONE) {
           doneInReplay = true;
           break;
         }
@@ -62,7 +64,7 @@ export async function GET(request) {
         if (event.seq <= currentSeq) continue;
         currentSeq = event.seq;
         emitter.emit(event);
-        if (event.type === '__done') {
+        if (event.type === EVENT.DONE) {
           unsub();
           emitter.done();
           return;
@@ -73,7 +75,7 @@ export async function GET(request) {
       // Now live — future events handled by the subscription callback
       const keepalive = setInterval(() => {
         if (!emitter.isClosed()) emitter.keepalive();
-      }, 15000);
+      }, TIMING.SSE_KEEPALIVE_MS);
 
       const onAbort = () => {
         unsub();

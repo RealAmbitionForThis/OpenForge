@@ -68,28 +68,28 @@ export function Header() {
   const headlineModel = profileDisplayName || modelName || 'disconnected';
 
   return (
-    <header style={{ height: 48, borderBottom: '1px solid rgba(255,255,255,0.08)', background: '#0a0a0f', padding: '0 16px', display: 'flex', alignItems: 'center', gap: 16 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+    <header style={{ height: 48, borderBottom: 'var(--border-faint)', background: 'var(--color-bg)', padding: '0 var(--space-4)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
         <span style={{ width: 8, height: 8, borderRadius: 999, background: isConnected ? '#22c55e' : '#ef4444' }} />
-        <span style={{ color: '#e4e4e7', fontSize: 13, fontFamily: 'monospace' }}>{headlineModel}</span>
+        <span style={{ color: 'var(--text-body)', fontSize: 'var(--font-size-section)', fontFamily: 'var(--font-mono)' }}>{headlineModel}</span>
         {profileMismatch && (
-          <span title="Loaded model doesn't match any profile" style={{ background: '#eab308', color: '#0a0a0f', padding: '1px 6px', borderRadius: 3, fontSize: 10, fontWeight: 700 }}>
+          <span title="Loaded model doesn't match any profile" style={{ background: '#eab308', color: 'var(--color-bg)', padding: '1px 6px', borderRadius: 'var(--radius-chip)', fontSize: 10, fontWeight: 700 }}>
             PROFILE MISMATCH
           </span>
         )}
       </div>
 
       {isTestMode && (
-        <span style={{ background: '#eab308', color: '#0a0a0f', padding: '2px 8px', borderRadius: 4, fontSize: 11, fontWeight: 700, letterSpacing: 0.5 }}>
+        <span style={{ background: '#eab308', color: 'var(--color-bg)', padding: '2px var(--space-2)', borderRadius: 'var(--radius-chip)', fontSize: 'var(--font-size-meta)', fontWeight: 700, letterSpacing: 0.5 }}>
           TEST MODE
         </span>
       )}
 
-      <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 16, color: '#a1a1aa', fontSize: 12 }}>
+      <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', color: 'var(--text-section)', fontSize: 'var(--font-size-name)' }}>
         <AutoModeToggle />
-        <span>mode: <span style={{ color: '#e4e4e7' }}>{mode}</span></span>
-        <span>coding: <span style={{ color: '#e4e4e7' }}>{codingMode}</span></span>
-        {currentPhase && <span>phase: <span style={{ color: '#e4e4e7' }}>{currentPhase}</span></span>}
+        <span>mode: <span style={{ color: 'var(--text-body)' }}>{mode}</span></span>
+        <span>coding: <span style={{ color: 'var(--text-body)' }}>{codingMode}</span></span>
+        {currentPhase && <span>phase: <span style={{ color: 'var(--text-body)' }}>{currentPhase}</span></span>}
       </div>
     </header>
   );

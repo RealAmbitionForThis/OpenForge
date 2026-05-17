@@ -1,9 +1,11 @@
 'use client';
 
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { useStore } from '../lib/store.js';
 import { startAndStream, connectStream } from '../lib/sse-client.js';
 import { handleSSEEventWithSeq } from '../lib/sse-handler.js';
+import { TIMING } from '../lib/constants/timing.js';
+import { clog } from '../lib/client-log.js';
 
 function notifyIfHidden(body) {
   if (typeof document === 'undefined') return;
@@ -12,8 +14,37 @@ function notifyIfHidden(body) {
     new Notification('OpenForge', { body, icon: '/favicon.ico' });
   }
   document.title = `✓ OpenForge`;
-  const restore = () => { document.title = 'OpenForge'; document.removeEventListener('visibilitychange', restore); };
+  const restore = () => {
+    document.title = 'OpenForge';
+    document.removeEventListener('visibilitychange', restore);
+  };
   document.addEventListener('visibilitychange', restore);
+}
+
+/**
+ * Named reconnect helper — schedules a delayed reconnect when the SSE stream
+ * dies mid-pipeline. Does NOT reset streaming state so currentAgentBlockId
+ * persists and new tokens append to the correct agent block.
+ */
+function reconnect(sessionId, controller, setConnectionLost) {
+  setConnectionLost?.(true);
+  setTimeout(() => {
+    if (controller.signal.aborted) return;
+    setConnectionLost?.(false);
+    const lastSeq = useStore.getState().lastProcessedSeq;
+    connectStream({
+      sessionId,
+      onEvent: handleSSEEventWithSeq,
+      signal: controller.signal,
+      lastSeq,
+      onDead: () => reconnect(sessionId, controller, setConnectionLost),
+    }).catch((e) => {
+      if (e?.name !== 'AbortError') {
+        clog.error('[useChatSSE] reconnect stream error', e?.message);
+        setConnectionLost?.(true);
+      }
+    });
+  }, TIMING.SSE_RECONNECT_DELAY_MS);
 }
 
 export function useChatSSE() {
@@ -29,7 +60,16 @@ export function useChatSSE() {
   const setConnectionLost = useStore((s) => s.setConnectionLost);
   const setPipelineStatus = useStore((s) => s.setPipelineStatus);
   const abortRef = useRef(null);
-  const lastSeqRef = useRef(0);
+
+  // Abort any active stream when switching sessions
+  useEffect(() => {
+    return () => {
+      if (abortRef.current) {
+        abortRef.current.abort();
+        abortRef.current = null;
+      }
+    };
+  }, [sessionId]);
 
   const sendMessage = useCallback(async (content) => {
     if (!content?.trim()) return;
@@ -41,11 +81,12 @@ export function useChatSSE() {
     if (abortRef.current) abortRef.current.abort();
     const controller = new AbortController();
     abortRef.current = controller;
-    lastSeqRef.current = 0;
 
     addMessage({ role: 'user', content });
     if (!sessionTitle) useStore.setState({ sessionTitle: content.slice(0, 80) });
     if (mode === 'chat') addMessage({ role: 'assistant', content: '' });
+
+    let cleanComplete = false;
 
     try {
       setConnectionLost?.(false);
@@ -61,44 +102,31 @@ export function useChatSSE() {
         sessionId: sid,
         signal: controller.signal,
         onEvent: handleSSEEventWithSeq,
-        lastSeq: lastSeqRef.current,
-        onDead: () => {
-          setConnectionLost?.(true);
-          setTimeout(() => {
-            if (!controller.signal.aborted) {
-              setConnectionLost?.(false);
-              connectStream({
-                sessionId: sid,
-                onEvent: handleSSEEventWithSeq,
-                signal: controller.signal,
-                lastSeq: lastSeqRef.current,
-                onDead: () => setConnectionLost?.(true),
-              }).then((seq) => { lastSeqRef.current = seq; })
-                .catch(() => {});
-            }
-          }, 2000);
-        },
+        lastSeq: useStore.getState().lastProcessedSeq,
+        onDead: () => reconnect(sid, controller, setConnectionLost),
       });
 
-      let finalSeq;
       try {
-        finalSeq = await doStream(activeSessionId);
+        await doStream(activeSessionId);
       } catch (err) {
         if (/session.*not found|HTTP 404/i.test(err.message)) {
           const created = await fetch('/api/sessions', { method: 'POST' }).then((r) => r.json());
           useStore.getState().setSession(created);
           activeSessionId = created.id;
-          finalSeq = await doStream(activeSessionId);
+          await doStream(activeSessionId);
         } else {
           throw err;
         }
       }
 
-      lastSeqRef.current = finalSeq;
+      cleanComplete = true;
       setPipelineStatus('complete');
       notifyIfHidden('Pipeline complete');
     } catch (err) {
-      if (err.name !== 'AbortError') {
+      if (err.name === 'AbortError') {
+        cleanComplete = true; // Abort is an intentional termination
+      } else {
+        clog.error('[useChatSSE] sendMessage error', err?.message);
         addMessage({ role: 'system', content: `Chat failed: ${err.message}`, isError: true });
         setPipelineStatus('failed');
         notifyIfHidden('Pipeline failed');
@@ -106,7 +134,9 @@ export function useChatSSE() {
     } finally {
       setConnectionLost?.(false);
       finishStreaming();
-      resetStreamingState();
+      if (cleanComplete) {
+        resetStreamingState();
+      }
       abortRef.current = null;
     }
   }, [sessionId, mode, codingMode, modeOverriddenBy, bypassApprovals, addMessage, finishStreaming, resetStreamingState, setConnectionLost, setPipelineStatus, sessionTitle]);
@@ -116,6 +146,8 @@ export function useChatSSE() {
     if (abortRef.current) abortRef.current.abort();
     const controller = new AbortController();
     abortRef.current = controller;
+
+    let cleanComplete = false;
 
     try {
       setConnectionLost?.(false);
@@ -132,18 +164,23 @@ export function useChatSSE() {
         throw new Error(`Resume failed: ${text || startRes.status}`);
       }
 
-      const finalSeq = await connectStream({
+      const resumeFromSeq = Math.max(0, useStore.getState().lastProcessedSeq);
+      await connectStream({
         sessionId,
         onEvent: handleSSEEventWithSeq,
         signal: controller.signal,
-        lastSeq: lastSeqRef.current,
-        onDead: () => setConnectionLost?.(true),
+        lastSeq: resumeFromSeq,
+        onDead: () => reconnect(sessionId, controller, setConnectionLost),
       });
-      lastSeqRef.current = finalSeq;
+
+      cleanComplete = true;
       setPipelineStatus('complete');
       notifyIfHidden('Pipeline complete');
     } catch (err) {
-      if (err.name !== 'AbortError') {
+      if (err.name === 'AbortError') {
+        cleanComplete = true;
+      } else {
+        clog.error('[useChatSSE] resumeSession error', err?.message);
         addMessage({ role: 'system', content: `Resume failed: ${err.message}`, isError: true });
         setPipelineStatus('failed');
         notifyIfHidden('Pipeline failed');
@@ -151,7 +188,9 @@ export function useChatSSE() {
     } finally {
       setConnectionLost?.(false);
       finishStreaming();
-      resetStreamingState();
+      if (cleanComplete) {
+        resetStreamingState();
+      }
       abortRef.current = null;
     }
   }, [sessionId, addMessage, finishStreaming, resetStreamingState, setConnectionLost, setPipelineStatus]);
@@ -166,6 +205,7 @@ export function useChatSSE() {
         body: JSON.stringify({ message: content, sessionId }),
       });
     } catch (err) {
+      clog.error('[useChatSSE] steer error', err?.message);
       addMessage({ role: 'system', content: `Steer failed: ${err.message}`, isError: true });
     }
   }, [sessionId, addMessage]);
@@ -173,7 +213,8 @@ export function useChatSSE() {
   const abort = useCallback(() => {
     if (abortRef.current) abortRef.current.abort();
     if (sessionId) {
-      fetch(`/api/sessions/${sessionId}/abort`, { method: 'POST' }).catch(() => {});
+      fetch(`/api/sessions/${sessionId}/abort`, { method: 'POST' })
+        .catch((e) => clog.error('[useChatSSE] abort POST error', e?.message));
     }
     setPipelineStatus('aborted');
     finishStreaming();

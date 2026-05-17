@@ -9,14 +9,17 @@ const CODING_MODES = ['careful', 'fast', 'strict', 'paranoid', 'refactor', 'fix'
 export function InputBar() {
   const [value, setValue] = useState('');
   const { sendMessage, abort, queueSteer } = useChatSSE();
-  const streamingMessageId = useStore((s) => s.streamingMessageId);
+  const pipelineStatus = useStore((s) => s.pipelineStatus);
   const autoModeActive = useStore((s) => s.autoModeActive);
   const bypassApprovals = useStore((s) => s.bypassApprovals);
   const toggleBypassApprovals = useStore((s) => s.toggleBypassApprovals);
   const openSlashPalette = useStore((s) => s.openSlashPalette);
   const codingMode = useStore((s) => s.codingMode);
   const setCodingModeManual = useStore((s) => s.setCodingModeManual);
-  const pipelineRunning = !!streamingMessageId;
+  // Drive from the server-synced pipelineStatus rather than streamingMessageId.
+  // Event replay can leave streamingMessageId dangling after reload, which would
+  // misroute Send through queueSteer and prevent starting a new run.
+  const pipelineRunning = pipelineStatus === 'running';
   const disabled = autoModeActive;
 
   function onChange(e) {

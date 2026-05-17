@@ -263,14 +263,13 @@ describe('Single max_rounds config field', () => {
 });
 
 describe('UI shows "Round X" without denominator', () => {
-  it('Test 10: council page header text does not contain "of 3" or "of N"', async () => {
+  it('Test 10: round divider text does not contain "of 3" or "of N"', async () => {
     const { readFileSync } = await import('node:fs');
     const { fileURLToPath } = await import('node:url');
     const path = await import('node:path');
     const here = path.dirname(fileURLToPath(import.meta.url));
-    const page = readFileSync(path.resolve(here, '../../../app/council/page.js'), 'utf-8');
-    // Header is now "round {round}" with no denominator.
-    expect(page).toMatch(/round \{round\}/);
-    expect(page).not.toMatch(/round \{round\} of 3/);
+    const divider = readFileSync(path.resolve(here, '../../../components/chat/RoundDivider.js'), 'utf-8');
+    expect(divider).toMatch(/Round \{round\}/);
+    expect(divider).not.toMatch(/Round \{round\} of/);
   });
 });
